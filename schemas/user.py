@@ -48,41 +48,37 @@ class UserCreateRequest(BaseModel):
         }
 
 class UserUpdateRequest(BaseModel):
-    """Request model for updating user information."""
+    """Request model for updating user information - all fields required for PUT."""
     
-    first_name: Optional[str] = Field(None, min_length=1, max_length=100, description="Updated first name")
-    last_name: Optional[str] = Field(None, min_length=1, max_length=100, description="Updated last name")  
-    password: Optional[str] = Field(None, min_length=1, description="Updated password")
-    username: Optional[EmailStr] = Field(None, description="Updated username (email)")
+    first_name: str = Field(..., min_length=1, max_length=100, description="Updated first name")
+    last_name: str = Field(..., min_length=1, max_length=100, description="Updated last name")  
+    password: str = Field(..., min_length=1, description="Updated password")
+    username: EmailStr = Field(..., description="Updated username (email)")
 
     @validator('username')
     def username_must_be_lowercase(cls, v):
         """Ensure username is lowercase and stripped."""
-        if v is not None:
-            return v.lower().strip()
-        return v
+        return v.lower().strip()
 
     @validator('first_name', 'last_name')
     def names_must_be_valid(cls, v):
-        """Validate name fields if provided."""
-        if v is not None:
-            v = v.strip()
-            if not v:
-                raise ValueError('Name cannot be empty or just whitespace')
+        """Validate name fields."""
+        v = v.strip()
+        if not v:
+            raise ValueError('Name cannot be empty or just whitespace')
         return v
 
     @validator('password')
     def password_must_be_strong(cls, v):
-        """Validate password if provided."""
-        if v is not None:
-            if len(v) < 8:
-                raise ValueError('Password must be at least 8 characters long')
-            if not re.search(r'[A-Z]', v):
-                raise ValueError('Password must contain at least one uppercase letter')
-            if not re.search(r'[a-z]', v):
-                raise ValueError('Password must contain at least one lowercase letter')
-            if not re.search(r'\d', v):
-                raise ValueError('Password must contain at least one digit')
+        """Validate password."""
+        if len(v) < 8:
+            raise ValueError('Password must be at least 8 characters long')
+        if not re.search(r'[A-Z]', v):
+            raise ValueError('Password must contain at least one uppercase letter')
+        if not re.search(r'[a-z]', v):
+            raise ValueError('Password must contain at least one lowercase letter')
+        if not re.search(r'\d', v):
+            raise ValueError('Password must contain at least one digit')
         return v
 
     class Config:

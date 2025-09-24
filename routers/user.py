@@ -102,7 +102,8 @@ async def create_user(
     responses={
         200: {"description": "OK"},
         401: {"description": "Unauthorized"},
-        403: {"description": "Forbidden"}
+        403: {"description": "Forbidden"},
+        404: {"description": "Not Found"}
     })
 async def get_user(
     userId: int = Path(..., description="User ID"),
@@ -111,18 +112,18 @@ async def get_user(
 ):
     """Get user information by user ID. User can only access their own information."""
     try:
-        # Check if the authenticated user is accessing their own data
-        if current_user.id != userId:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Forbidden"
-            )
-        
         # Find user by ID
         user = await db.execute(select(User).where(User.id == userId))
         user = user.scalar_one_or_none()
         
         if not user:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Not Found"
+            )
+        
+        # Check if the authenticated user is accessing their own data
+        if current_user.id != userId:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Forbidden"
@@ -152,7 +153,8 @@ async def get_user(
         204: {"description": "No Content"},
         400: {"description": "Bad Request"},
         401: {"description": "Unauthorized"},
-        403: {"description": "Forbidden"}
+        403: {"description": "Forbidden"},
+        404: {"description": "Not Found"}
     })
 async def update_user(
     userId: int = Path(..., description="User ID"),
@@ -162,6 +164,16 @@ async def update_user(
 ):
     """Update user account information. User can only update their own information."""
     try:
+        # Find user by ID first  
+        user_query = await db.execute(select(User).where(User.id == userId))
+        target_user = user_query.scalar_one_or_none()
+        
+        if not target_user:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Not Found"
+            )
+        
         # Check if the authenticated user is updating their own data
         if current_user.id != userId:
             raise HTTPException(
@@ -169,26 +181,16 @@ async def update_user(
                 detail="Forbidden"
             )
         
-        updated = False
+        # Update all fields (all are required in PUT request)
+        current_user.first_name = user_updates.first_name.strip()
+        current_user.last_name = user_updates.last_name.strip()
         
-        # Update first name if provided
-        if user_updates.first_name is not None:
-            current_user.first_name = user_updates.first_name.strip()
-            updated = True
-            
-        # Update last name if provided  
-        if user_updates.last_name is not None:
-            current_user.last_name = user_updates.last_name.strip()
-            updated = True
-            
-        # Update password if provided
-        if user_updates.password is not None:
-            hashed_password = hash_password(user_updates.password)
-            current_user.password = hashed_password
-            updated = True
+        # Update password
+        hashed_password = hash_password(user_updates.password)
+        current_user.password = hashed_password
         
-        # Update username if provided
-        if user_updates.username is not None:
+        # Update username if different
+        if user_updates.username.lower().strip() != current_user.username:
             # Check if username already exists
             existing_user = await db.execute(
                 select(User).where(
@@ -202,13 +204,6 @@ async def update_user(
                     detail="Bad Request"
                 )
             current_user.username = user_updates.username.lower().strip()
-            updated = True
-        
-        if not updated:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Bad Request"
-            )
         
         # Update the account_updated timestamp
         current_user.account_updated = datetime.now(timezone.utc)

@@ -12,6 +12,7 @@ from models import Product, User
 from schemas.product import (
     ProductCreateRequest,
     ProductUpdateRequest, 
+    ProductPatchRequest,
     ProductResponse,
     ProductCreateResponse
 )
@@ -106,7 +107,8 @@ async def create_product(
     responses={
         200: {"description": "OK"},
         401: {"description": "Unauthorized"},
-        403: {"description": "Forbidden"}
+        403: {"description": "Forbidden"},
+        404: {"description": "Not Found"}
     })
 async def get_product(
     productId: int = Path(..., description="Product ID"),
@@ -120,8 +122,8 @@ async def get_product(
         
         if not product:
             raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Forbidden"
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Not Found"
             )
         
         return ProductResponse(
@@ -151,7 +153,8 @@ async def get_product(
         204: {"description": "No Content"},
         400: {"description": "Bad Request"},
         401: {"description": "Unauthorized"},
-        403: {"description": "Forbidden"}
+        403: {"description": "Forbidden"},
+        404: {"description": "Not Found"}
     })
 async def update_product_put(
     productId: int = Path(..., description="Product ID"),
@@ -159,7 +162,7 @@ async def update_product_put(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """Update product information using PUT. Only the product owner can update."""
+    """Update product information using PUT (complete replacement - all fields required)."""
     try:
         # Find product by ID
         product = await db.execute(select(Product).where(Product.id == productId))
@@ -167,8 +170,8 @@ async def update_product_put(
         
         if not product:
             raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Forbidden"
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Not Found"
             )
         
         # Check if current user is the owner
@@ -192,7 +195,7 @@ async def update_product_put(
                     detail="Bad Request"
                 )
         
-        # Update all fields
+        # Update all fields (complete replacement)
         product.name = product_updates.name.strip()
         product.description = product_updates.description.strip()
         product.sku = product_updates.sku.strip()
@@ -225,16 +228,99 @@ async def update_product_put(
         204: {"description": "No Content"},
         400: {"description": "Bad Request"},
         401: {"description": "Unauthorized"},
-        403: {"description": "Forbidden"}
+        403: {"description": "Forbidden"},
+        404: {"description": "Not Found"}
     })
 async def update_product_patch(
     productId: int = Path(..., description="Product ID"),
-    product_updates: ProductUpdateRequest = ...,
+    product_updates: ProductPatchRequest = ...,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """Update product information using PATCH. Only the product owner can update."""
-    return await update_product_put(productId, product_updates, current_user, db)
+    """Update product information using PATCH (partial update - only provided fields updated)."""
+    try:
+        # Find product by ID
+        product = await db.execute(select(Product).where(Product.id == productId))
+        product = product.scalar_one_or_none()
+        
+        if not product:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Not Found"
+            )
+        
+        # Check if current user is the owner
+        if product.owner_user_id != current_user.id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Forbidden"
+            )
+        
+        # Track if any field was actually updated
+        updated = False
+        
+        # Update only provided fields (partial update)
+        if product_updates.name is not None:
+            product.name = product_updates.name.strip()
+            updated = True
+            
+        if product_updates.description is not None:
+            product.description = product_updates.description.strip()
+            updated = True
+            
+        if product_updates.sku is not None:
+            # Check if SKU already exists for a different product
+            if product_updates.sku.strip() != product.sku:
+                existing_product = await db.execute(
+                    select(Product).where(
+                        Product.sku == product_updates.sku.strip(),
+                        Product.id != productId
+                    )
+                )
+                if existing_product.scalar_one_or_none():
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="Bad Request"
+                    )
+            product.sku = product_updates.sku.strip()
+            updated = True
+            
+        if product_updates.manufacturer is not None:
+            product.manufacturer = product_updates.manufacturer.strip()
+            updated = True
+            
+        if product_updates.quantity is not None:
+            product.quantity = product_updates.quantity
+            updated = True
+        
+        # Return 400 if no fields were provided to update
+        if not updated:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Bad Request"
+            )
+        
+        # Update timestamp
+        product.date_last_updated = datetime.now(timezone.utc)
+        
+        db.add(product)
+        await db.commit()
+        
+        logger.info(f"Patched product {productId} by user {current_user.id}")
+        
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+        
+    except HTTPException:
+        await db.rollback()
+        raise
+    except Exception as e:
+        await db.rollback()
+        logger.error(f"Error patching product {productId}: {e}")
+        handle_database_error(e)  # Will raise 503 for DB connection errors
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Bad Request"
+        )
 
 @router.delete("/{productId}",
     status_code=status.HTTP_204_NO_CONTENT,

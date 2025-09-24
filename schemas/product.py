@@ -31,7 +31,7 @@ class ProductCreateRequest(BaseModel):
         }
 
 class ProductUpdateRequest(BaseModel):
-    """Request model for updating a product (PUT and PATCH)."""
+    """Request model for updating a product (PUT) - all fields required."""
     
     name: str = Field(..., min_length=1, max_length=255, description="Product name")
     description: str = Field(..., min_length=1, max_length=1000, description="Product description")
@@ -45,6 +45,35 @@ class ProductUpdateRequest(BaseModel):
         v = v.strip()
         if not v:
             raise ValueError('Field cannot be empty or just whitespace')
+        return v
+
+    class Config:
+        json_schema_extra = {
+            "example": {
+                "name": "string",
+                "description": "string",
+                "sku": "string", 
+                "manufacturer": "string",
+                "quantity": 1
+            }
+        }
+
+class ProductPatchRequest(BaseModel):
+    """Request model for partially updating a product (PATCH) - all fields optional."""
+    
+    name: Optional[str] = Field(None, min_length=1, max_length=255, description="Product name")
+    description: Optional[str] = Field(None, min_length=1, max_length=1000, description="Product description")
+    sku: Optional[str] = Field(None, min_length=1, max_length=100, description="Product SKU (must be unique)")
+    manufacturer: Optional[str] = Field(None, min_length=1, max_length=255, description="Product manufacturer") 
+    quantity: Optional[int] = Field(None, ge=0, description="Product quantity (must be >= 0)")
+
+    @validator('name', 'description', 'sku', 'manufacturer')
+    def fields_must_not_be_empty(cls, v):
+        """Ensure string fields are not empty after stripping if provided."""
+        if v is not None:
+            v = v.strip()
+            if not v:
+                raise ValueError('Field cannot be empty or just whitespace')
         return v
 
     class Config:
