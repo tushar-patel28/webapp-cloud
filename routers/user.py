@@ -16,6 +16,7 @@ from schemas.user import (
     ErrorResponse
 )
 from auth import get_current_user, hash_password
+from core.exceptions import handle_database_error
 
 logger = logging.getLogger(__name__)
 
@@ -40,9 +41,7 @@ async def create_user(
     user_data: UserCreateRequest,
     db: AsyncSession = Depends(get_db)
 ):
-    """
-    Create a new user account.
-    """
+    """Create a new user account."""
     try:
         # Check if user already exists
         existing_user = await db.execute(
@@ -71,7 +70,6 @@ async def create_user(
         
         logger.info(f"Created new user: {new_user.username}")
         
-        # Return user data (excluding password)
         return UserCreateResponse(
             id=new_user.id,
             first_name=new_user.first_name,
@@ -87,9 +85,13 @@ async def create_user(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Bad Request"
         )
+    except HTTPException:
+        await db.rollback()
+        raise
     except Exception as e:
         await db.rollback()
         logger.error(f"Error creating user: {e}")
+        handle_database_error(e)  # Will raise 503 for DB connection errors
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Bad Request"
@@ -107,35 +109,42 @@ async def get_user(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """
-    Get user information by user ID.
-    User can only access their own information.
-    """
-    # Check if the authenticated user is accessing their own data
-    if current_user.id != userId:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Forbidden"
+    """Get user information by user ID. User can only access their own information."""
+    try:
+        # Check if the authenticated user is accessing their own data
+        if current_user.id != userId:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Forbidden"
+            )
+        
+        # Find user by ID
+        user = await db.execute(select(User).where(User.id == userId))
+        user = user.scalar_one_or_none()
+        
+        if not user:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Forbidden"
+            )
+        
+        return UserResponse(
+            id=user.id,
+            first_name=user.first_name,
+            last_name=user.last_name,
+            username=user.username,
+            account_created=user.account_created,
+            account_updated=user.account_updated
         )
-    
-    # Find user by ID
-    user = await db.execute(select(User).where(User.id == userId))
-    user = user.scalar_one_or_none()
-    
-    if not user:
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error getting user {userId}: {e}")
+        handle_database_error(e)  # Will raise 503 for DB connection errors
         raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Forbidden"
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Bad Request"
         )
-    
-    return UserResponse(
-        id=user.id,
-        first_name=user.first_name,
-        last_name=user.last_name,
-        username=user.username,
-        account_created=user.account_created,
-        account_updated=user.account_updated
-    )
 
 @router.put("/{userId}",
     status_code=status.HTTP_204_NO_CONTENT,
@@ -151,18 +160,15 @@ async def update_user(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """
-    Update user account information.
-    User can only update their own information.
-    """
-    # Check if the authenticated user is updating their own data
-    if current_user.id != userId:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Forbidden"
-        )
-    
+    """Update user account information. User can only update their own information."""
     try:
+        # Check if the authenticated user is updating their own data
+        if current_user.id != userId:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Forbidden"
+            )
+        
         updated = False
         
         # Update first name if provided
@@ -213,7 +219,6 @@ async def update_user(
         
         logger.info(f"Updated user: {current_user.username}")
         
-        # Return 204 No Content as per spec
         return Response(status_code=status.HTTP_204_NO_CONTENT)
         
     except HTTPException:
@@ -222,6 +227,7 @@ async def update_user(
     except Exception as e:
         await db.rollback()
         logger.error(f"Error updating user {current_user.username}: {e}")
+        handle_database_error(e)  # Will raise 503 for DB connection errors
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Bad Request"

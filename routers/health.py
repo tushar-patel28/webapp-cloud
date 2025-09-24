@@ -41,5 +41,6 @@ async def health_check(request: Request) -> Response:
 @router.put("/healthz")
 @router.patch("/healthz")
 @router.delete("/healthz")
+@router.options("/healthz")
 async def health_check_not_allowed():
     return Response(status_code=405, headers={**CACHE_HEADERS, "Allow": "GET"})
