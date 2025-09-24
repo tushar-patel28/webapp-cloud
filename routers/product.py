@@ -258,8 +258,8 @@ async def delete_product(
     
     if not product:
         raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Forbidden"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Not Found"
         )
     
     # Check if current user is the owner
