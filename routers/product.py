@@ -16,6 +16,7 @@ from schemas.product import (
     ProductCreateResponse
 )
 from auth import get_current_user
+from core.exceptions import handle_database_error
 
 logger = logging.getLogger(__name__)
 
@@ -42,10 +43,7 @@ async def create_product(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """
-    Create a new product.
-    Requires authentication - any authenticated user can create products.
-    """
+    """Create a new product. Requires authentication."""
     try:
         # Check if SKU already exists
         existing_product = await db.execute(
@@ -91,9 +89,13 @@ async def create_product(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Bad Request"
         )
+    except HTTPException:
+        await db.rollback()
+        raise
     except Exception as e:
         await db.rollback()
         logger.error(f"Error creating product: {e}")
+        handle_database_error(e)  # Will raise 503 for DB connection errors
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Bad Request"
@@ -110,31 +112,38 @@ async def get_product(
     productId: int = Path(..., description="Product ID"),
     db: AsyncSession = Depends(get_db)
 ):
-    """
-    Get product information by product ID.
-    This endpoint is public - no authentication required.
-    """
-    # Find product by ID
-    product = await db.execute(select(Product).where(Product.id == productId))
-    product = product.scalar_one_or_none()
-    
-    if not product:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Forbidden"
+    """Get product information by product ID. Public endpoint - no authentication required."""
+    try:
+        # Find product by ID
+        product = await db.execute(select(Product).where(Product.id == productId))
+        product = product.scalar_one_or_none()
+        
+        if not product:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Forbidden"
+            )
+        
+        return ProductResponse(
+            id=product.id,
+            name=product.name,
+            description=product.description,
+            sku=product.sku,
+            manufacturer=product.manufacturer,
+            quantity=product.quantity,
+            date_added=product.date_added,
+            date_last_updated=product.date_last_updated,
+            owner_user_id=product.owner_user_id
         )
-    
-    return ProductResponse(
-        id=product.id,
-        name=product.name,
-        description=product.description,
-        sku=product.sku,
-        manufacturer=product.manufacturer,
-        quantity=product.quantity,
-        date_added=product.date_added,
-        date_last_updated=product.date_last_updated,
-        owner_user_id=product.owner_user_id
-    )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error getting product {productId}: {e}")
+        handle_database_error(e)  # Will raise 503 for DB connection errors
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Bad Request"
+        )
 
 @router.put("/{productId}",
     status_code=status.HTTP_204_NO_CONTENT,
@@ -150,28 +159,25 @@ async def update_product_put(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """
-    Update product information using PUT (complete replacement).
-    Only the product owner can update the product.
-    """
-    # Find product by ID
-    product = await db.execute(select(Product).where(Product.id == productId))
-    product = product.scalar_one_or_none()
-    
-    if not product:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Forbidden"
-        )
-    
-    # Check if current user is the owner
-    if product.owner_user_id != current_user.id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Forbidden"
-        )
-    
+    """Update product information using PUT. Only the product owner can update."""
     try:
+        # Find product by ID
+        product = await db.execute(select(Product).where(Product.id == productId))
+        product = product.scalar_one_or_none()
+        
+        if not product:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Forbidden"
+            )
+        
+        # Check if current user is the owner
+        if product.owner_user_id != current_user.id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Forbidden"
+            )
+        
         # Check if SKU already exists for a different product
         if product_updates.sku.strip() != product.sku:
             existing_product = await db.execute(
@@ -207,6 +213,7 @@ async def update_product_put(
     except Exception as e:
         await db.rollback()
         logger.error(f"Error updating product {productId}: {e}")
+        handle_database_error(e)  # Will raise 503 for DB connection errors
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Bad Request"
@@ -226,12 +233,7 @@ async def update_product_patch(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """
-    Update product information using PATCH (partial update).
-    Only the product owner can update the product.
-    Note: In this implementation, PATCH behaves the same as PUT since all fields are required in the schema.
-    """
-    # For this API spec, PATCH behaves identically to PUT since all fields are required
+    """Update product information using PATCH. Only the product owner can update."""
     return await update_product_put(productId, product_updates, current_user, db)
 
 @router.delete("/{productId}",
@@ -248,28 +250,25 @@ async def delete_product(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """
-    Delete a product.
-    Only the product owner can delete the product.
-    """
-    # Find product by ID
-    product = await db.execute(select(Product).where(Product.id == productId))
-    product = product.scalar_one_or_none()
-    
-    if not product:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Not Found"
-        )
-    
-    # Check if current user is the owner
-    if product.owner_user_id != current_user.id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Forbidden"
-        )
-    
+    """Delete a product. Only the product owner can delete."""
     try:
+        # Find product by ID
+        product = await db.execute(select(Product).where(Product.id == productId))
+        product = product.scalar_one_or_none()
+        
+        if not product:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Not Found"
+            )
+        
+        # Check if current user is the owner
+        if product.owner_user_id != current_user.id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Forbidden"
+            )
+        
         await db.delete(product)
         await db.commit()
         
@@ -277,9 +276,13 @@ async def delete_product(
         
         return Response(status_code=status.HTTP_204_NO_CONTENT)
         
+    except HTTPException:
+        await db.rollback()
+        raise
     except Exception as e:
         await db.rollback()
         logger.error(f"Error deleting product {productId}: {e}")
+        handle_database_error(e)  # Will raise 503 for DB connection errors
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Bad Request"

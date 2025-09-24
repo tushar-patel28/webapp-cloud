@@ -9,6 +9,7 @@ from database import create_tables, settings
 from routers.health import router as health_router
 from routers.user import router as user_router
 from routers.product import router as product_router
+from core.exceptions import ServiceUnavailableError
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -31,9 +32,10 @@ app = FastAPI(
     redoc_url=None,
 )
 
-# Exception handlers - convert 422 to 400
+# Exception handlers
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request, exc):
+    """Convert 422 validation errors to 400 Bad Request"""
     return JSONResponse(
         status_code=400,
         content={"detail": "Bad Request"}
@@ -41,9 +43,18 @@ async def validation_exception_handler(request, exc):
 
 @app.exception_handler(ValidationError)
 async def pydantic_validation_exception_handler(request, exc):
+    """Convert Pydantic validation errors to 400 Bad Request"""
     return JSONResponse(
         status_code=400,
         content={"detail": "Bad Request"}
+    )
+
+@app.exception_handler(ServiceUnavailableError)
+async def service_unavailable_handler(request, exc):
+    """Handle 503 Service Unavailable errors"""
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "Service Unavailable"}
     )
 
 # Include routers
