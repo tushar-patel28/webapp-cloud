@@ -1,7 +1,10 @@
 import logging
 from contextlib import asynccontextmanager
 import uvicorn
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from pydantic import ValidationError
 from database import create_tables, settings
 from routers.health import router as health_router
 from routers.user import router as user_router
@@ -12,7 +15,6 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Don't crash app if DB is down; let /healthz report 503 instead.
     try:
         await create_tables()
         logger.info("Startup complete.")
@@ -28,6 +30,21 @@ app = FastAPI(
     docs_url=None,
     redoc_url=None,
 )
+
+# Exception handlers - convert 422 to 400
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request, exc):
+    return JSONResponse(
+        status_code=400,
+        content={"detail": "Bad Request"}
+    )
+
+@app.exception_handler(ValidationError)
+async def pydantic_validation_exception_handler(request, exc):
+    return JSONResponse(
+        status_code=400,
+        content={"detail": "Bad Request"}
+    )
 
 # Include routers
 app.include_router(health_router)
