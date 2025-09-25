@@ -181,21 +181,21 @@ async def update_user(
                 detail="Forbidden"
             )
         
-        # Update all fields (all are required in PUT request)
-        current_user.first_name = user_updates.first_name.strip()
-        current_user.last_name = user_updates.last_name.strip()
+        # Update all fields using target_user (from current session)
+        target_user.first_name = user_updates.first_name.strip()
+        target_user.last_name = user_updates.last_name.strip()
         
         # Update password
         hashed_password = hash_password(user_updates.password)
-        current_user.password = hashed_password
+        target_user.password = hashed_password
         
         # Update username if different
-        if user_updates.username.lower().strip() != current_user.username:
+        if user_updates.username.lower().strip() != target_user.username:
             # Check if username already exists
             existing_user = await db.execute(
                 select(User).where(
                     User.username == user_updates.username.lower(),
-                    User.id != current_user.id
+                    User.id != userId
                 )
             )
             if existing_user.scalar_one_or_none():
@@ -203,16 +203,16 @@ async def update_user(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail="Bad Request"
                 )
-            current_user.username = user_updates.username.lower().strip()
+            target_user.username = user_updates.username.lower().strip()
         
         # Update the account_updated timestamp
-        current_user.account_updated = datetime.now(timezone.utc)
+        target_user.account_updated = datetime.now(timezone.utc)
         
-        # Save changes
-        db.add(current_user)
+        # Save changes using target_user (FIXED)
+        db.add(target_user)
         await db.commit()
         
-        logger.info(f"Updated user: {current_user.username}")
+        logger.info(f"Updated user: {target_user.username}")
         
         return Response(status_code=status.HTTP_204_NO_CONTENT)
         
@@ -221,7 +221,7 @@ async def update_user(
         raise
     except Exception as e:
         await db.rollback()
-        logger.error(f"Error updating user {current_user.username}: {e}")
+        logger.error(f"Error updating user {userId}: {e}")
         handle_database_error(e)  # Will raise 503 for DB connection errors
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
