@@ -18,10 +18,19 @@ class UserCreateRequest(BaseModel):
 
     @validator('first_name', 'last_name')
     def names_must_be_valid(cls, v):
-        """Validate name fields."""
+        """Validate name fields - only alphabetic characters allowed."""
         v = v.strip()
         if not v:
             raise ValueError('Name cannot be empty or just whitespace')
+        
+        # Check if name contains only alphabetic characters (and spaces/hyphens for compound names)
+        if not all(c.isalpha() or c in [' ', '-', "'"] for c in v):
+            raise ValueError('Name can only contain letters, spaces, hyphens, and apostrophes')
+        
+        # Ensure name doesn't start or end with space/hyphen
+        if v.startswith((' ', '-')) or v.endswith((' ', '-')):
+            raise ValueError('Name cannot start or end with spaces or hyphens')
+        
         return v
 
     @validator('password')
@@ -62,10 +71,19 @@ class UserUpdateRequest(BaseModel):
 
     @validator('first_name', 'last_name')
     def names_must_be_valid(cls, v):
-        """Validate name fields."""
+        """Validate name fields - only alphabetic characters allowed."""
         v = v.strip()
         if not v:
             raise ValueError('Name cannot be empty or just whitespace')
+        
+        # Check if name contains only alphabetic characters (and spaces/hyphens for compound names)
+        if not all(c.isalpha() or c in [' ', '-', "'"] for c in v):
+            raise ValueError('Name can only contain letters, spaces, hyphens, and apostrophes')
+        
+        # Ensure name doesn't start or end with space/hyphen
+        if v.startswith((' ', '-')) or v.endswith((' ', '-')):
+            raise ValueError('Name cannot start or end with spaces or hyphens')
+        
         return v
 
     @validator('password')
