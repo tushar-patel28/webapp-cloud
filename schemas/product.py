@@ -9,7 +9,16 @@ class ProductCreateRequest(BaseModel):
     description: str = Field(..., min_length=1, max_length=1000, description="Product description") 
     sku: str = Field(..., min_length=1, max_length=100, description="Product SKU (must be unique)")
     manufacturer: str = Field(..., min_length=1, max_length=255, description="Product manufacturer")
-    quantity: int = Field(..., ge=0, description="Product quantity (must be >= 0)")
+    quantity: int = Field(..., ge=0, le=100, description="Product quantity (must be between 0 and 100)")
+
+    @validator('quantity')
+    def validate_quantity_range(cls, v):
+        """Validate quantity is within acceptable range."""
+        if v < 0:
+            raise ValueError('Product quantity cannot be negative')
+        if v > 100:
+            raise ValueError('Product quantity cannot exceed 100 units')
+        return v
 
     @validator('name', 'description', 'sku', 'manufacturer')
     def fields_must_not_be_empty(cls, v):
@@ -37,7 +46,16 @@ class ProductUpdateRequest(BaseModel):
     description: str = Field(..., min_length=1, max_length=1000, description="Product description")
     sku: str = Field(..., min_length=1, max_length=100, description="Product SKU (must be unique)")
     manufacturer: str = Field(..., min_length=1, max_length=255, description="Product manufacturer") 
-    quantity: int = Field(..., ge=0, description="Product quantity (must be >= 0)")
+    quantity: int = Field(..., ge=0, le=100, description="Product quantity (must be between 0 and 100)")
+
+    @validator('quantity')
+    def validate_quantity_range(cls, v):
+        """Validate quantity is within acceptable range."""
+        if v < 0:
+            raise ValueError('Product quantity cannot be negative')
+        if v > 100:
+            raise ValueError('Product quantity cannot exceed 100 units')
+        return v
 
     @validator('name', 'description', 'sku', 'manufacturer')
     def fields_must_not_be_empty(cls, v):
@@ -65,7 +83,17 @@ class ProductPatchRequest(BaseModel):
     description: Optional[str] = Field(None, min_length=1, max_length=1000, description="Product description")
     sku: Optional[str] = Field(None, min_length=1, max_length=100, description="Product SKU (must be unique)")
     manufacturer: Optional[str] = Field(None, min_length=1, max_length=255, description="Product manufacturer") 
-    quantity: Optional[int] = Field(None, ge=0, description="Product quantity (must be >= 0)")
+    quantity: Optional[int] = Field(None, ge=0, le=100, description="Product quantity (must be between 0 and 100)")
+
+    @validator('quantity')
+    def validate_quantity_range(cls, v):
+        """Validate quantity is within acceptable range if provided."""
+        if v is not None:
+            if v < 0:
+                raise ValueError('Product quantity cannot be negative')
+            if v > 100:
+                raise ValueError('Product quantity cannot exceed 100 units')
+        return v
 
     @validator('name', 'description', 'sku', 'manufacturer')
     def fields_must_not_be_empty(cls, v):

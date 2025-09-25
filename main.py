@@ -32,13 +32,20 @@ app = FastAPI(
     redoc_url=None,
 )
 
-# Exception handlers
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request, exc):
-    """Convert 422 validation errors to 400 Bad Request"""
+    """Convert 422 validation errors to 400 Bad Request with original messages"""
+    # Get the first error message
+    if exc.errors():
+        error_msg = exc.errors()[0].get('msg', 'Invalid input')
+        return JSONResponse(
+            status_code=400,
+            content={"detail": error_msg}
+        )
+    
     return JSONResponse(
         status_code=400,
-        content={"detail": "Bad Request"}
+        content={"detail": "Invalid input data"}
     )
 
 @app.exception_handler(ValidationError)

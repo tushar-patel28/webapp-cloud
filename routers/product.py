@@ -53,7 +53,7 @@ async def create_product(
         if existing_product.scalar_one_or_none():
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Bad Request"
+                detail=f"Product with SKU '{product_data.sku.strip()}' already exists"
             )
         
         # Create new product
@@ -84,11 +84,17 @@ async def create_product(
             owner_user_id=new_product.owner_user_id
         )
         
-    except IntegrityError:
+    except IntegrityError as e:
         await db.rollback()
+        error_msg = str(e.orig) if hasattr(e, 'orig') else str(e)
+        if "sku" in error_msg.lower() or "unique" in error_msg.lower():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Product with SKU '{product_data.sku.strip()}' already exists"
+            )
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Bad Request"
+            detail="Product creation failed due to data constraint violation"
         )
     except HTTPException:
         await db.rollback()
@@ -99,7 +105,7 @@ async def create_product(
         handle_database_error(e)  # Will raise 503 for DB connection errors
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Bad Request"
+            detail="Product creation failed due to server error"
         )
 
 @router.get("/{productId}",
@@ -123,7 +129,7 @@ async def get_product(
         if not product:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="Not Found"
+                detail=f"Product with ID {productId} not found"
             )
         
         return ProductResponse(
@@ -144,7 +150,7 @@ async def get_product(
         handle_database_error(e)  # Will raise 503 for DB connection errors
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Bad Request"
+            detail="Failed to retrieve product information"
         )
 
 @router.put("/{productId}",
@@ -171,14 +177,14 @@ async def update_product_put(
         if not product:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="Not Found"
+                detail=f"Product with ID {productId} not found"
             )
         
         # Check if current user is the owner
         if product.owner_user_id != current_user.id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Forbidden"
+                detail="You can only update products that you own"
             )
         
         # Check if SKU already exists for a different product
@@ -192,7 +198,7 @@ async def update_product_put(
             if existing_product.scalar_one_or_none():
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Bad Request"
+                    detail=f"Product with SKU '{product_updates.sku.strip()}' already exists"
                 )
         
         # Update all fields (complete replacement)
@@ -219,7 +225,7 @@ async def update_product_put(
         handle_database_error(e)  # Will raise 503 for DB connection errors
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Bad Request"
+            detail="Product update failed due to server error"
         )
 
 @router.patch("/{productId}",
@@ -246,14 +252,14 @@ async def update_product_patch(
         if not product:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="Not Found"
+                detail=f"Product with ID {productId} not found"
             )
         
         # Check if current user is the owner
         if product.owner_user_id != current_user.id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Forbidden"
+                detail="You can only update products that you own"
             )
         
         # Track if any field was actually updated
@@ -280,7 +286,7 @@ async def update_product_patch(
                 if existing_product.scalar_one_or_none():
                     raise HTTPException(
                         status_code=status.HTTP_400_BAD_REQUEST,
-                        detail="Bad Request"
+                        detail=f"Product with SKU '{product_updates.sku.strip()}' already exists"
                     )
             product.sku = product_updates.sku.strip()
             updated = True
@@ -297,7 +303,7 @@ async def update_product_patch(
         if not updated:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Bad Request"
+                detail="At least one field must be provided for update"
             )
         
         # Update timestamp
@@ -319,7 +325,7 @@ async def update_product_patch(
         handle_database_error(e)  # Will raise 503 for DB connection errors
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Bad Request"
+            detail="Product update failed due to server error"
         )
 
 @router.delete("/{productId}",
@@ -345,14 +351,14 @@ async def delete_product(
         if not product:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="Not Found"
+                detail=f"Product with ID {productId} not found"
             )
         
         # Check if current user is the owner
         if product.owner_user_id != current_user.id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Forbidden"
+                detail="You can only delete products that you own"
             )
         
         await db.delete(product)
@@ -371,5 +377,5 @@ async def delete_product(
         handle_database_error(e)  # Will raise 503 for DB connection errors
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Bad Request"
+            detail="Product deletion failed due to server error"
         )

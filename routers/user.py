@@ -50,7 +50,7 @@ async def create_user(
         if existing_user.scalar_one_or_none():
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Bad Request"
+                detail=f"User with email address '{user_data.username}' already exists"
             )
         
         # Hash the password
@@ -79,11 +79,17 @@ async def create_user(
             account_updated=new_user.account_updated
         )
         
-    except IntegrityError:
+    except IntegrityError as e:
         await db.rollback()
+        error_msg = str(e.orig) if hasattr(e, 'orig') else str(e)
+        if "username" in error_msg.lower() or "unique" in error_msg.lower():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"User with email address '{user_data.username}' already exists"
+            )
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Bad Request"
+            detail="User creation failed due to data constraint violation"
         )
     except HTTPException:
         await db.rollback()
@@ -94,7 +100,7 @@ async def create_user(
         handle_database_error(e)  # Will raise 503 for DB connection errors
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Bad Request"
+            detail="User creation failed due to server error"
         )
 
 @router.get("/{userId}",
@@ -119,14 +125,14 @@ async def get_user(
         if not user:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="Not Found"
+                detail=f"User with ID {userId} not found"
             )
         
         # Check if the authenticated user is accessing their own data
         if current_user.id != userId:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Forbidden"
+                detail="You can only access your own user information"
             )
         
         return UserResponse(
@@ -144,7 +150,7 @@ async def get_user(
         handle_database_error(e)  # Will raise 503 for DB connection errors
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Bad Request"
+            detail="Failed to retrieve user information"
         )
 
 @router.put("/{userId}",
@@ -171,14 +177,14 @@ async def update_user(
         if not target_user:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="Not Found"
+                detail=f"User with ID {userId} not found"
             )
         
         # Check if the authenticated user is updating their own data
         if current_user.id != userId:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Forbidden"
+                detail="You can only update your own user information"
             )
         
         # Update all fields using target_user (from current session)
@@ -201,7 +207,7 @@ async def update_user(
             if existing_user.scalar_one_or_none():
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Bad Request"
+                    detail=f"Email address '{user_updates.username}' is already registered to another user"
                 )
             target_user.username = user_updates.username.lower().strip()
         
@@ -225,5 +231,5 @@ async def update_user(
         handle_database_error(e)  # Will raise 503 for DB connection errors
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Bad Request"
+            detail="User update failed due to server error"
         )

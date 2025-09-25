@@ -161,14 +161,6 @@ HOST=127.0.0.1
 PORT=8080
 ```
 
-### Configuration Options
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `DATABASE_URL` | `postgresql+asyncpg://postgres:Tushar28@localhost:5432/healthcheck_db` | PostgreSQL connection string |
-| `HOST` | `127.0.0.1` | Server bind address |
-| `PORT` | `8080` | Server port |
-
 ## Security Features
 
 ### Authentication
@@ -258,55 +250,6 @@ PORT=8080
 }
 ```
 
-## Development Notes
-
-### Cloud-Native Features
-
-- **Automated Schema Management**: Database tables created automatically on startup
-- **Health Monitoring**: `/healthz` endpoint for container orchestration
-- **External Configuration**: All settings configurable via environment variables
-- **Stateless Operation**: No server-side session storage
-- **Graceful Startup**: Application starts even if database is temporarily unavailable
-
-### API Design Decisions
-
-- **Integer IDs**: Used for better performance and simplicity
-- **UTC Timestamps**: All timestamps stored in UTC timezone
-- **Username as Email**: Email addresses serve as unique usernames
-- **Owner-Only Access**: Users can only modify resources they own
-- **Public Product Reads**: Product information is publicly accessible
-- **PUT vs PATCH**: PUT requires all fields, PATCH allows partial updates
-
-## Troubleshooting
-
-### Common Issues
-
-**Database Connection Failed**
-```bash
-# Check PostgreSQL is running
-pg_isready -h localhost -p 5432
-
-# Verify database exists
-psql -U postgres -l | grep healthcheck_db
-```
-
-**Authentication Issues**
-- Verify email format in username field
-- Check password meets strength requirements
-- Ensure Basic Auth header format: `Basic base64(email:password)`
-
-**Permission Denied Errors**
-- Users can only access their own data
-- Product modifications require ownership
-- Check user ID matches authenticated user
-
-### Logs and Debugging
-
-Application logs are written to stdout with the following levels:
-- **INFO**: Normal operation events
-- **ERROR**: Application errors and exceptions
-- **DEBUG**: Detailed execution information (if enabled)
-
 ## Dependencies
 
 See `requirements.txt` for complete dependency list:
@@ -318,15 +261,3 @@ See `requirements.txt` for complete dependency list:
 - `bcrypt>=4.0.0` - Password hashing
 - `pydantic-settings==2.0.3` - Configuration management
 - `email-validator` - Email validation
-
-## Assignment Compliance
-
-This application meets all Assignment 2 requirements:
-
-- ✅ **Technology Stack**: Python + FastAPI + PostgreSQL
-- ✅ **Authentication**: HTTP Basic Authentication with BCrypt
-- ✅ **Database Integration**: Automated schema management
-- ✅ **API Specification**: Compliant with provided Swagger documentation
-- ✅ **Error Handling**: Proper HTTP status codes and graceful degradation
-- ✅ **Security**: Password protection and access controls
-- ✅ **Cloud-Native Design**: Stateless, configurable, monitored
