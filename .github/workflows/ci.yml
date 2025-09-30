@@ -1,0 +1,85 @@
+name: CI - Integration Tests
+
+# Trigger on pull requests to main branch
+on:
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    
+    # PostgreSQL service container for tests
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: test_password
+          POSTGRES_DB: healthcheck_test_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      # Checkout the repository code
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # Set up Python environment
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.2'
+          cache: 'pip'
+
+      # Install dependencies
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      # Set environment variables for tests
+      - name: Set environment variables
+        run: |
+          echo "DATABASE_URL=postgresql+asyncpg://postgres:test_password@localhost:5432/healthcheck_test_db" >> $GITHUB_ENV
+
+      # Wait for PostgreSQL to be ready
+      - name: Wait for PostgreSQL
+        run: |
+          until pg_isready -h localhost -p 5432 -U postgres; do
+            echo "Waiting for PostgreSQL..."
+            sleep 2
+          done
+
+      # Start FastAPI test server in background
+      - name: Start FastAPI server
+        run: |
+          python test_server.py &
+          echo "Waiting for server to start..."
+          sleep 5
+        env:
+          DATABASE_URL: postgresql+asyncpg://postgres:test_password@localhost:5432/healthcheck_test_db
+
+      # Run all integration tests
+      - name: Run tests
+        run: |
+          pytest tests/ -v --tb=short --color=yes
+        env:
+          DATABASE_URL: postgresql+asyncpg://postgres:test_password@localhost:5432/healthcheck_test_db
+
+      # Upload test results (optional but helpful)
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: |
+            .pytest_cache/
+            htmlcov/
+          retention-days: 30
