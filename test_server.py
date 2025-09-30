@@ -1,8 +1,9 @@
 import os
 import uvicorn
 
-# Set test database environment variable BEFORE importing the app
-os.environ["DATABASE_URL"] = "postgresql+asyncpg://postgres:Tushar28@localhost:5432/healthcheck_test_db"
+# Only set DATABASE_URL if it's not already set (allows CI to override)
+if "DATABASE_URL" not in os.environ:
+    os.environ["DATABASE_URL"] = "postgresql+asyncpg://postgres:Tushar28@localhost:5432/healthcheck_test_db"
 
 # Now import and run the app
 from main import app

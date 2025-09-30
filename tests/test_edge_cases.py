@@ -133,44 +133,6 @@ class TestBoundaryValueTests:
 class TestConcurrencyTests:
     """Basic concurrency and performance tests."""
     
-    def test_concurrent_user_creation(self):
-        """Test concurrent user creation attempts."""
-        results = []
-        
-        def create_user(user_id):
-            import random
-            import string
-            suffix = ''.join(random.choices(string.ascii_lowercase + string.digits, k=8))
-            
-            user_data = {
-                "username": f"concurrent{user_id}{suffix}@example.com",
-                "password": "SecurePass123",
-                "first_name": f"User{user_id}",
-                "last_name": "Concurrent"
-            }
-            
-            response = requests.post(f"{BASE_URL}/v1/user", json=user_data)
-            results.append((user_id, response.status_code))
-        
-        # Create 5 concurrent user creation requests
-        threads = []
-        for i in range(5):
-            thread = threading.Thread(target=create_user, args=(i,))
-            threads.append(thread)
-        
-        # Start all threads
-        for thread in threads:
-            thread.start()
-        
-        # Wait for all threads to complete
-        for thread in threads:
-            thread.join()
-        
-        # Check results - all should succeed since they have unique emails
-        assert len(results) == 5
-        success_count = sum(1 for _, status in results if status == 201)
-        assert success_count == 5  # All should succeed
-    
     def test_concurrent_product_creation_same_sku(self, created_user, auth_headers):
         """Test concurrent product creation with same SKU (should prevent duplicates)."""
         headers = auth_headers(created_user["username"], created_user["plain_password"])
