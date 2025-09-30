@@ -3,15 +3,54 @@ Pytest configuration and shared fixtures.
 """
 import sys
 import os
+import asyncio
 
 # Add the tests directory to Python path so test_helpers can be imported
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import pytest
 import requests
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy import text
 from test_helpers import TestHelpers
 
 BASE_URL = "http://127.0.0.1:8080"
+TEST_DATABASE_URL = "postgresql+asyncpg://postgres:Tushar28@localhost:5432/healthcheck_test_db"
+
+# ============================================
+# DATABASE CLEANUP
+# ============================================
+
+@pytest.fixture(scope="session", autouse=True)
+def cleanup_database():
+    """Cleanup test database after all tests complete."""
+    yield  # Run all tests first
+    
+    # After all tests complete, clean up the database
+    async def cleanup():
+        print("\n" + "=" * 60)
+        print("Cleaning up test database...")
+        engine = create_async_engine(TEST_DATABASE_URL, pool_pre_ping=True)
+        
+        try:
+            async with engine.begin() as conn:
+                # Truncate all tables in correct order (respecting foreign keys)
+                await conn.execute(text("TRUNCATE TABLE products RESTART IDENTITY CASCADE;"))
+                await conn.execute(text("TRUNCATE TABLE users RESTART IDENTITY CASCADE;"))
+                await conn.execute(text("TRUNCATE TABLE health_checks RESTART IDENTITY CASCADE;"))
+                
+                print("✓ Test database cleaned successfully")
+                print("  - All products deleted")
+                print("  - All users deleted")
+                print("  - All health checks deleted")
+                print("  - ID sequences reset")
+        except Exception as e:
+            print(f"✗ Error cleaning database: {e}")
+        finally:
+            await engine.dispose()
+            print("=" * 60)
+    
+    asyncio.run(cleanup())
 
 # ============================================
 # TEST DATA FIXTURES
@@ -129,7 +168,7 @@ def assert_json_response():
     return _assert_json_response
 
 # ============================================
-# SETUP FIXTURES
+# ENTITY CREATION FIXTURES
 # ============================================
 
 @pytest.fixture
