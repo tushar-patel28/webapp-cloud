@@ -1,13 +1,32 @@
+# Core FastAPI dependencies
 fastapi==0.104.1
 uvicorn[standard]==0.24.0
+
+# Database dependencies
 sqlalchemy==2.0.35
 asyncpg==0.30.0
-pydantic-settings==2.0.3
-python-dotenv==1.0.0
 greenlet
 
-bcrypt==4.3.0
-pytest==8.4.2
-pytest-asyncio==1.2.0
-httpx==0.28.1
-email-validator==2.3.0
+# Configuration management
+pydantic-settings==2.0.3
+python-dotenv==1.0.0
+
+# Authentication and security
+bcrypt>=4.0.0
+
+# Email validation
+email-validator
+
+# Testing dependencies
+pytest>=7.4.0
+pytest-asyncio>=0.21.0
+httpx==0.24.1
+requests>=2.31.0
+pytest-html>=3.2.0
+pytest-cov>=4.1.0
+pytest-xdist>=3.3.0
+faker>=19.6.0
+
+# Development dependencies
+black>=23.0.0
+flake8>=6.0.0
