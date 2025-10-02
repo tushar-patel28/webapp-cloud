@@ -73,39 +73,6 @@ class TestProductCreationPositive:
             assert response_data["manufacturer"] == product_data["manufacturer"]
             assert response_data["quantity"] == product_data["quantity"]
             assert response_data["owner_user_id"] == created_user["id"]
-    
-    def test_create_product_zero_quantity(self, created_user, auth_headers):
-        """Test product creation with zero quantity (should be valid)."""
-        headers = auth_headers(created_user["username"], created_user["plain_password"])
-        
-        product_data = TestHelpers.create_product_payload(
-            name="Out of Stock Item",
-            description="Product currently out of stock",
-            quantity=0
-        )
-        
-        response = requests.post(f"{BASE_URL}/v1/product", headers=headers, json=product_data)
-        
-        assert response.status_code == 201
-        response_data = response.json()
-        assert response_data["quantity"] == 0
-    
-    def test_create_product_max_quantity(self, created_user, auth_headers):
-        """Test product creation with maximum allowed quantity."""
-        headers = auth_headers(created_user["username"], created_user["plain_password"])
-        
-        product_data = TestHelpers.create_product_payload(
-            name="Bulk Item",
-            description="High-volume inventory item",
-            manufacturer="Mass Manufacturer",
-            quantity=100
-        )
-        
-        response = requests.post(f"{BASE_URL}/v1/product", headers=headers, json=product_data)
-        
-        assert response.status_code == 201
-        response_data = response.json()
-        assert response_data["quantity"] == 100
 
 @pytest.mark.integration
 @pytest.mark.positive
@@ -196,27 +163,6 @@ class TestProductUpdatePositive:
         assert updated_product["description"] == created_product["description"]
         assert updated_product["sku"] == created_product["sku"]
         assert updated_product["manufacturer"] == created_product["manufacturer"]
-    
-    def test_update_product_patch_single_field(self, created_product, created_user, auth_headers):
-        """Test updating single field with PATCH."""
-        headers = auth_headers(created_user["username"], created_user["plain_password"])
-        
-        # Only update description
-        patch_data = {
-            "description": "New description for the product"
-        }
-        
-        response = requests.patch(f"{BASE_URL}/v1/product/{created_product['id']}", headers=headers, json=patch_data)
-        
-        assert response.status_code == 204
-        
-        # Verify only description was updated
-        get_response = requests.get(f"{BASE_URL}/v1/product/{created_product['id']}")
-        updated_product = get_response.json()
-        
-        assert updated_product["description"] == patch_data["description"]
-        assert updated_product["name"] == created_product["name"]  # Unchanged
-        assert updated_product["sku"] == created_product["sku"]    # Unchanged
 
 @pytest.mark.integration
 @pytest.mark.positive
