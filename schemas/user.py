@@ -62,7 +62,7 @@ class UserUpdateRequest(BaseModel):
     first_name: str = Field(..., min_length=1, max_length=100, description="Updated first name")
     last_name: str = Field(..., min_length=1, max_length=100, description="Updated last name")  
     password: str = Field(..., min_length=1, description="Updated password")
-    username: EmailStr = Field(..., description="Updated username (email)")
+    username: Optional[EmailStr] = Field(None, description="Updated username (email)")
 
     @validator('username')
     def username_must_be_lowercase(cls, v):
@@ -104,8 +104,7 @@ class UserUpdateRequest(BaseModel):
             "example": {
                 "first_name": "Jane",
                 "last_name": "Doe",
-                "password": "somepassword",
-                "username": "jane.doe@example.com"
+                "password": "somepassword"
             }
         }
 

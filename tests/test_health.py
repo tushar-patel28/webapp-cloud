@@ -11,8 +11,7 @@ class TestHealthEndpointPositive:
     def test_health_check_success(self, api_client):
         """Test successful health check using HTTPX client."""
         response = api_client.get("/healthz")
-        
-        # Assert status code
+
         assert response.status_code == 200
         
         # Assert headers
@@ -35,7 +34,6 @@ class TestHealthEndpointNegative:
         """Test health check fails with query parameters."""
         response = api_client.get("/healthz?param=value")
         
-        # Should return 400 Bad Request
         assert response.status_code == 400
         
         # Should still have cache headers
@@ -46,10 +44,8 @@ class TestHealthEndpointNegative:
         """Test health check fails with request body."""
         response = requests.get("http://127.0.0.1:8080/healthz", json={"test": "data"})
         
-        # Should return 400 Bad Request
         assert response.status_code == 400
         
-        # Should still have cache headers
         assert "cache-control" in response.headers
         assert response.content == b""
     
