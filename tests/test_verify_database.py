@@ -34,7 +34,6 @@ def restart_server():
             time.sleep(1)
 
 @pytest.mark.service_unavailable
-@pytest.mark.order("last")
 class Test503ServiceUnavailable:
     """Tests for 503 service unavailable scenarios."""
     

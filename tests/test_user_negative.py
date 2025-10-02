@@ -262,12 +262,10 @@ class TestUserUpdateNegative:
         assert response.status_code == 400
     
     def test_update_user_duplicate_email(self, created_user, created_user_2, auth_headers):
-        """Test user update fails when trying to use another user's email."""
         headers = auth_headers(created_user["username"], created_user["plain_password"])
         
-        # Try to update to user_2's email
         update_data = {
-            "username": created_user_2["username"],  # Duplicate email
+            "username": created_user_2["username"],
             "password": "NewPass123",
             "first_name": "Updated",
             "last_name": "User"
@@ -278,7 +276,7 @@ class TestUserUpdateNegative:
         assert response.status_code == 400
         error_data = response.json()
         assert "detail" in error_data
-        assert "already registered" in error_data["detail"].lower()
+        assert "cannot be changed" in error_data["detail"].lower()
     
     @pytest.mark.parametrize("invalid_email", [
         "invalid-email",              # No @ symbol

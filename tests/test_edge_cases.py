@@ -25,7 +25,7 @@ class TestBoundaryValueTests:
         response = requests.post(f"{BASE_URL}/v1/product", headers=headers, json=max_quantity_data)
         assert response.status_code == 201
         
-        # Test with zero quantity (minimum valid value)
+        # Test with zero quantity
         zero_quantity_data = TestHelpers.create_product_payload(
             name="Zero Quantity Product",
             description="Product with zero quantity",
@@ -47,7 +47,7 @@ class TestBoundaryValueTests:
         )
         
         response = requests.post(f"{BASE_URL}/v1/product", headers=headers, json=special_char_data)
-        # Should handle special characters gracefully
+        # handle special characters
         assert response.status_code in [201, 400]
     
 @pytest.mark.integration

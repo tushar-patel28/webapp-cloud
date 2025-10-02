@@ -187,34 +187,22 @@ async def update_user(
                 detail="You can only update your own user information"
             )
         
-        # Update all fields using target_user (from current session)
-        target_user.first_name = user_updates.first_name.strip()
-        target_user.last_name = user_updates.last_name.strip()
-        
-        # Update password
-        hashed_password = hash_password(user_updates.password)
-        target_user.password = hashed_password
-        
-        # Update username if different
-        if user_updates.username.lower().strip() != target_user.username:
-            # Check if username already exists
-            existing_user = await db.execute(
-                select(User).where(
-                    User.username == user_updates.username.lower(),
-                    User.id != userId
-                )
-            )
-            if existing_user.scalar_one_or_none():
+        # If username is provided, validate it cannot be changed
+        if user_updates.username is not None:
+            if user_updates.username.lower().strip() != target_user.username:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"Email address '{user_updates.username}' is already registered to another user"
+                    detail="Username cannot be changed"
                 )
-            target_user.username = user_updates.username.lower().strip()
+        
+        # Update only first_name, last_name, and password
+        target_user.first_name = user_updates.first_name.strip()
+        target_user.last_name = user_updates.last_name.strip()
+        target_user.password = hash_password(user_updates.password)
         
         # Update the account_updated timestamp
         target_user.account_updated = datetime.now(timezone.utc)
         
-        # Save changes using target_user (FIXED)
         db.add(target_user)
         await db.commit()
         
@@ -228,7 +216,7 @@ async def update_user(
     except Exception as e:
         await db.rollback()
         logger.error(f"Error updating user {userId}: {e}")
-        handle_database_error(e)  # Will raise 503 for DB connection errors
+        handle_database_error(e)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="User update failed due to server error"

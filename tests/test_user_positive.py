@@ -120,7 +120,6 @@ class TestUserUpdatePositive:
         suffix = ''.join(random.choices(string.ascii_lowercase + string.digits, k=8))
         
         update_data = {
-            "username": f"updated{suffix}@example.com",
             "password": "NewSecurePass456",
             "first_name": "Updated",
             "last_name": "Name"
@@ -133,13 +132,13 @@ class TestUserUpdatePositive:
         assert response.content == b""
         
         # Verify the update by retrieving the user with new credentials
-        new_headers = auth_headers(update_data["username"], update_data["password"])
+        new_headers = auth_headers(created_user["username"], update_data["password"])
         get_response = requests.get(f"{BASE_URL}/v1/user/{created_user['id']}", headers=new_headers)
         
         assert get_response.status_code == 200
         updated_user = get_response.json()
         
-        assert updated_user["username"] == update_data["username"].lower()
+        assert updated_user["username"] == created_user["username"]
         assert updated_user["first_name"] == update_data["first_name"]
         assert updated_user["last_name"] == update_data["last_name"]
         
