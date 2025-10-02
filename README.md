@@ -1,4 +1,4 @@
-# Cloud-Native Web Application - Assignment 2
+# Cloud-Native Web Application - Assignment 3
 
 A RESTful web API built with cloud-native principles, featuring user management, product management, and comprehensive authentication/authorization.
 
@@ -161,36 +161,6 @@ HOST=127.0.0.1
 PORT=8080
 ```
 
-## Security Features
-
-### Authentication
-
-- **Method**: HTTP Basic Authentication only
-- **Format**: `Authorization: Basic base64(username:password)`
-- **Scope**: Required for all user/product modification endpoints
-
-### Password Security
-
-- **Hashing**: BCrypt with automatic salt generation
-- **Strength Requirements**:
-  - Minimum 8 characters
-  - At least one uppercase letter
-  - At least one lowercase letter  
-  - At least one digit
-- **Protection**: Passwords never included in API responses
-
-### Authorization
-
-- **User Access**: Users can only access/modify their own account data
-- **Product Ownership**: Users can only modify/delete products they created
-- **Public Access**: Product information is publicly readable
-
-### Input Validation
-
-- **Email Validation**: Only valid email addresses accepted as usernames
-- **Data Sanitization**: Input strings trimmed and validated
-- **Constraint Enforcement**: Database-level constraints for data integrity
-
 ## Database Schema
 
 ### Users Table
@@ -241,14 +211,6 @@ PORT=8080
 | 404 | Not Found | Resource does not exist |
 | 405 | Method Not Allowed | Invalid HTTP method |
 | 503 | Service Unavailable | Database connectivity issues |
-
-### Error Response Format
-
-```json
-{
-  "detail": "Error description"
-}
-```
 
 ## Dependencies
 
