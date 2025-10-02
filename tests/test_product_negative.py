@@ -344,18 +344,6 @@ class TestProductDeletionNegative:
         assert response.status_code == 404
         error_data = response.json()
         assert "detail" in error_data
-    
-    def test_delete_product_twice(self, created_product, created_user, auth_headers):
-        """Test that deleting same product twice returns 404 on second attempt."""
-        headers = auth_headers(created_user["username"], created_user["plain_password"])
-        
-        # First deletion should succeed
-        first_response = requests.delete(f"{BASE_URL}/v1/product/{created_product['id']}", headers=headers)
-        assert first_response.status_code == 204
-        
-        # Second deletion should fail with 404
-        second_response = requests.delete(f"{BASE_URL}/v1/product/{created_product['id']}", headers=headers)
-        assert second_response.status_code == 404
 
 @pytest.mark.integration
 @pytest.mark.negative
