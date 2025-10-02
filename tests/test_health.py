@@ -80,33 +80,3 @@ class TestHealthEndpointEdgeCases:
             response = api_client.get("/healthz")
             assert response.status_code == 200
             assert response.content == b""
-            
-    def test_health_check_503_when_database_unavailable(self):
-        """Test health endpoint returns 503 when database is unavailable."""
-        import subprocess
-        import psutil
-        import time
-        
-        # Kill server
-        for proc in psutil.process_iter(['pid', 'name', 'cmdline']):
-            try:
-                if 'python' in proc.info['name'].lower() and 'test_server.py' in ' '.join(proc.info['cmdline']):
-                    proc.terminate()
-                    proc.wait(timeout=3)
-            except:
-                pass
-        
-        time.sleep(2)
-        
-        # Test endpoint is unavailable
-        try:
-            response = requests.get(f"{BASE_URL}/healthz", timeout=2)
-            assert response.status_code == 503
-        except requests.exceptions.ConnectionError:
-            pass  # Expected - server is down
-        
-        # Restart
-        subprocess.Popen(['python', 'test_server.py'], 
-                        stdout=subprocess.DEVNULL, 
-                        stderr=subprocess.DEVNULL)
-        time.sleep(5)

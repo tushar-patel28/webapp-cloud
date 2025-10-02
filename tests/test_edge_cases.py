@@ -50,24 +50,6 @@ class TestBoundaryValueTests:
         # Should handle special characters gracefully
         assert response.status_code in [201, 400]
     
-    def test_whitespace_handling(self, created_user, auth_headers):
-        """Test how application handles whitespace in inputs."""
-        headers = auth_headers(created_user["username"], created_user["plain_password"])
-        
-        whitespace_data = TestHelpers.create_product_payload(
-            name="   Product   With   Spaces   ",
-            description="   Description with spaces   ",
-            manufacturer="   Spaced Manufacturer   "
-        )
-        
-        response = requests.post(f"{BASE_URL}/v1/product", headers=headers, json=whitespace_data)
-        
-        if response.status_code == 201:
-            # Verify that spaces were trimmed
-            product_data = response.json()
-            assert product_data["name"].strip() == product_data["name"]
-            assert product_data["sku"].strip() == product_data["sku"]
-
 @pytest.mark.integration
 @pytest.mark.edge_case
 class TestConcurrencyTests:

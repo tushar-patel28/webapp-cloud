@@ -132,6 +132,38 @@ class TestProductUpdatePositive:
         
         # Date should be updated
         assert updated_product["date_last_updated"] != created_product["date_last_updated"]
+        
+    def test_update_product_put_partial_fields(self, created_product, created_user, auth_headers):
+        """Test PUT update with some fields changed, some kept same."""
+        headers = auth_headers(created_user["username"], created_user["plain_password"])
+        
+        # Update some fields but provide all required fields
+        update_data = {
+            "name": "Updated Product Name",          # Changed
+            "description": created_product["description"],  # Keep same
+            "sku": created_product["sku"],           # Keep same
+            "manufacturer": "New Manufacturer",      # Changed
+            "quantity": created_product["quantity"]  # Keep same
+        }
+        
+        response = requests.put(f"{BASE_URL}/v1/product/{created_product['id']}", headers=headers, json=update_data)
+        
+        assert response.status_code == 204
+        
+        # Verify changes
+        get_response = requests.get(f"{BASE_URL}/v1/product/{created_product['id']}")
+        
+        assert get_response.status_code == 200
+        updated_product = get_response.json()
+        
+        # Check changed fields
+        assert updated_product["name"] == "Updated Product Name"
+        assert updated_product["manufacturer"] == "New Manufacturer"
+        
+        # Check unchanged fields
+        assert updated_product["description"] == created_product["description"]
+        assert updated_product["sku"] == created_product["sku"]
+        assert updated_product["quantity"] == created_product["quantity"]
     
     def test_update_product_patch_success(self, created_product, created_user, auth_headers):
         """Test successful product update using PATCH (partial update)."""

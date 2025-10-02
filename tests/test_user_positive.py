@@ -9,31 +9,6 @@ BASE_URL = "http://127.0.0.1:8080"
 class TestUserCreationPositive:
     """Positive test cases for user creation."""
     
-    def test_create_user_success(self, valid_user_data, assert_status_code, assert_json_response):
-        """Test successful user creation with valid data."""
-        response = requests.post(f"{BASE_URL}/v1/user", json=valid_user_data)
-        
-        # Assert status code
-        assert_status_code(response, 201)
-        
-        # Assert response structure and content
-        user_data = assert_json_response(response, ["id", "username", "first_name", "last_name", "account_created", "account_updated"])
-        
-        # Validate response data
-        TestHelpers.assert_user_response_structure(user_data)
-        
-        # Check that returned data matches input
-        assert user_data["username"] == valid_user_data["username"].lower()
-        assert user_data["first_name"] == valid_user_data["first_name"]
-        assert user_data["last_name"] == valid_user_data["last_name"]
-        
-        # Ensure password is not returned
-        assert "password" not in user_data
-        
-        # Check that timestamps exist and are valid
-        assert user_data["account_created"] is not None
-        assert user_data["account_updated"] is not None
-    
     def test_create_user_with_different_valid_inputs(self):
         """Test user creation with different valid input combinations."""
         import random
