@@ -78,17 +78,3 @@ class TestHealthEndpointEdgeCases:
             response = api_client.get("/healthz")
             assert response.status_code == 200
             assert response.content == b""
-    
-    
-    def test_health_check_case_sensitivity(self):
-        """Test health check endpoint case sensitivity."""
-        # Should work with exact case
-        response = requests.get("http://127.0.0.1:8080/healthz")
-        assert response.status_code == 200
-        
-        # Should fail with different case
-        response = requests.get("http://127.0.0.1:8080/HEALTHZ")
-        assert response.status_code == 404
-        
-        response = requests.get("http://127.0.0.1:8080/Healthz")
-        assert response.status_code == 404

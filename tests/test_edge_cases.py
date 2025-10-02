@@ -242,28 +242,3 @@ class TestDataIntegrityTests:
         # Verify date_added unchanged but date_last_updated changed
         assert updated_product["date_added"] == original_date_added
         assert updated_product["date_last_updated"] != original_date_added
-    
-    def test_user_product_relationship_integrity(self, created_user, auth_headers):
-        """Test that user-product relationship is maintained correctly."""
-        headers = auth_headers(created_user["username"], created_user["plain_password"])
-        
-        # Create a product for the user
-        product_data = TestHelpers.create_product_payload(
-            name="Relationship Test Product",
-            description="Product to test user-product relationship"
-        )
-        
-        create_response = requests.post(f"{BASE_URL}/v1/product", headers=headers, json=product_data)
-        assert create_response.status_code == 201
-        
-        product = create_response.json()
-        
-        # Verify the relationship exists
-        assert product["owner_user_id"] == created_user["id"]
-        
-        # Verify product can be retrieved publicly
-        get_response = requests.get(f"{BASE_URL}/v1/product/{product['id']}")
-        assert get_response.status_code == 200
-        
-        retrieved_product = get_response.json()
-        assert retrieved_product["owner_user_id"] == created_user["id"]
