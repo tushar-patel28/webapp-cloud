@@ -2,6 +2,9 @@
 
 A RESTful web API built with cloud-native principles, featuring user management, product management, and comprehensive authentication/authorization.
 
+API Building done.
+API Testing Done.
+
 ## Overview
 
 This application implements a multi-tier cloud-native web API that provides:
