@@ -148,6 +148,15 @@ fi
 if [ -f "webapp.zip" ]; then
     log_info "Found webapp.zip, extracting to $APP_DIR..."
     unzip -o webapp.zip -d "$APP_DIR"
+    
+    # Check if files were extracted into a webapp subdirectory
+    if [ -d "$APP_DIR/webapp" ]; then
+        log_info "Moving files from webapp subdirectory..."
+        mv "$APP_DIR/webapp"/* "$APP_DIR/" 2>/dev/null || true
+        mv "$APP_DIR/webapp"/.[^.]* "$APP_DIR/" 2>/dev/null || true
+        rmdir "$APP_DIR/webapp"
+    fi
+    
     log_info "Application files extracted successfully"
 else
     log_error "webapp.zip not found in current directory!"
@@ -180,7 +189,9 @@ if [ -f "$APP_DIR/requirements.txt" ]; then
     "$APP_DIR/venv/bin/pip" install -r "$APP_DIR/requirements.txt"
     log_info "Python dependencies installed successfully"
 else
-    log_warning "requirements.txt not found in $APP_DIR"
+    log_error "requirements.txt not found in $APP_DIR"
+    log_error "Cannot proceed without dependencies"
+    exit 1
 fi
 
 ################################################################################
