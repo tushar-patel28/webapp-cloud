@@ -230,37 +230,6 @@ else
 fi
 
 ################################################################################
-# Step 11: Create Systemd Service
-################################################################################
-log_info "Step 11: Creating systemd service..."
-
-cat > /etc/systemd/system/csye6225-webapp.service << EOF
-[Unit]
-Description=CSYE6225 Web Application
-After=network.target postgresql.service
-
-[Service]
-Type=simple
-User=$APP_USER
-Group=$APP_GROUP
-WorkingDirectory=$APP_DIR
-Environment="PATH=$APP_DIR/venv/bin"
-EnvironmentFile=$APP_DIR/.env
-ExecStart=$APP_DIR/venv/bin/uvicorn main:app --host 0.0.0.0 --port 8080
-Restart=always
-RestartSec=10
-
-[Install]
-WantedBy=multi-user.target
-EOF
-
-# Reload systemd and enable service
-systemctl daemon-reload
-systemctl enable csye6225-webapp.service
-
-log_info "Systemd service created and enabled"
-
-################################################################################
 # Completion
 ################################################################################
 echo ""
