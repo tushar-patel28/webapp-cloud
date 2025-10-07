@@ -7,6 +7,9 @@
 # Must be run with sudo privileges
 ################################################################################
 
+# Fix line endings if needed (auto-converts CRLF to LF)
+sed -i 's/\r$//' "$0" 2>/dev/null || true
+
 set -e  # Exit immediately if a command exits with a non-zero status
 
 # Color codes for output
@@ -207,62 +210,6 @@ fi
 log_info "File permissions set successfully"
 
 ################################################################################
-# Step 10: Create Systemd Service
-################################################################################
-log_info "Step 10: Creating systemd service..."
-
-SERVICE_FILE="/etc/systemd/system/csye6225-webapp.service"
-
-cat > "$SERVICE_FILE" << EOF
-[Unit]
-Description=CSYE6225 Web Application
-After=network.target postgresql.service
-Wants=postgresql.service
-
-[Service]
-Type=simple
-User=$APP_USER
-Group=$APP_GROUP
-WorkingDirectory=$APP_DIR
-Environment="PATH=$APP_DIR/venv/bin"
-EnvironmentFile=$APP_DIR/.env
-ExecStart=$APP_DIR/venv/bin/python -m uvicorn main:app --host 0.0.0.0 --port 8080
-Restart=always
-RestartSec=10
-StandardOutput=journal
-StandardError=journal
-
-[Install]
-WantedBy=multi-user.target
-EOF
-
-log_info "Systemd service file created at $SERVICE_FILE"
-
-# Reload systemd daemon
-systemctl daemon-reload
-log_info "Systemd daemon reloaded"
-
-# Enable service to start on boot
-systemctl enable csye6225-webapp.service
-log_info "Service enabled to start on boot"
-
-# Start the service
-log_info "Starting application service..."
-systemctl start csye6225-webapp.service
-
-# Wait a moment for service to start
-sleep 3
-
-# Check service status
-if systemctl is-active --quiet csye6225-webapp.service; then
-    log_info "Application service started successfully!"
-else
-    log_warning "Service may not have started properly"
-    log_warning "Check status with: sudo systemctl status csye6225-webapp.service"
-    log_warning "Check logs with: sudo journalctl -u csye6225-webapp.service -n 50"
-fi
-
-################################################################################
 # Completion
 ################################################################################
 echo ""
@@ -276,12 +223,31 @@ log_info "Application group: $APP_GROUP"
 log_info "Database name: $DB_NAME"
 log_info "Database user: $DB_USER"
 echo ""
-log_info "Service Management Commands:"
-log_info "  Start:   sudo systemctl start csye6225-webapp.service"
-log_info "  Stop:    sudo systemctl stop csye6225-webapp.service"
-log_info "  Restart: sudo systemctl restart csye6225-webapp.service"
-log_info "  Status:  sudo systemctl status csye6225-webapp.service"
-log_info "  Logs:    sudo journalctl -u csye6225-webapp.service -f"
+
+################################################################################
+# Start the Application
+################################################################################
+log_info "Starting the application..."
+
+cd "$APP_DIR"
+
+# Start the application in the background as the csye6225 user
+sudo -u "$APP_USER" bash -c "cd $APP_DIR && source venv/bin/activate && nohup python -m uvicorn main:app --host 0.0.0.0 --port 8080 > /var/log/csye6225-webapp.log 2>&1 &"
+
+# Wait a moment for the application to start
+sleep 3
+
+# Check if the application is running
+if pgrep -f "uvicorn main:app" > /dev/null; then
+    log_info "Application started successfully!"
+    log_info "Application is running on: http://localhost:8080"
+else
+    log_warning "Application may not have started properly"
+    log_warning "Check logs at: /var/log/csye6225-webapp.log"
+fi
+
+echo ""
+log_info "View logs: tail -f /var/log/csye6225-webapp.log"
 echo ""
 log_info "Test the application:"
 log_info "  curl http://localhost:8080/healthz"
