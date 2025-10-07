@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 #!/bin/bash
 
 ################################################################################
@@ -14,13 +15,20 @@ GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
 NC='\033[0m' # No Color
 
-# Configuration variables
-APP_USER="csye6225"
-APP_GROUP="csye6225"
-APP_DIR="/opt/csye6225"
-DB_NAME="healthcheck_db"
-DB_USER="csye6225"
-DB_PASSWORD="your_secure_password_here"  # Change this!
+# Check if .env file exists
+if [ ! -f ".env" ]; then
+    echo -e "${RED}[ERROR]${NC} .env file not found! Cannot proceed."
+    exit 1
+fi
+
+# Extract configuration from .env file
+DATABASE_URL=$(grep "DATABASE_URL" .env | cut -d'=' -f2)
+APP_USER=$(echo "$DATABASE_URL" | sed 's/.*:\/\/\([^:]*\):.*/\1/')
+DB_PASSWORD=$(echo "$DATABASE_URL" | sed 's/.*:\/\/[^:]*:\([^@]*\)@.*/\1/')
+DB_NAME=$(echo "$DATABASE_URL" | sed 's/.*\/\([^?]*\).*/\1/')
+DB_USER="$APP_USER"
+APP_GROUP="$APP_USER"
+APP_DIR="/opt/$APP_USER"
 
 # Logging function
 log_info() {
@@ -90,8 +98,8 @@ sudo -u postgres psql -c "CREATE DATABASE $DB_NAME OWNER $DB_USER;" 2>/dev/null 
 sudo -u postgres psql -c "GRANT ALL PRIVILEGES ON DATABASE $DB_NAME TO $DB_USER;"
 
 # For PostgreSQL 15+, grant schema privileges
-sudo -u postgres psql -d $DB_NAME -c "GRANT ALL ON SCHEMA public TO $DB_USER;"
-sudo -u postgres psql -d $DB_NAME -c "GRANT CREATE ON SCHEMA public TO $DB_USER;"
+sudo -u postgres psql -d "$DB_NAME" -c "GRANT ALL ON SCHEMA public TO $DB_USER;"
+sudo -u postgres psql -d "$DB_NAME" -c "GRANT CREATE ON SCHEMA public TO $DB_USER;"
 
 log_info "Database $DB_NAME created successfully"
 
@@ -100,10 +108,10 @@ log_info "Database $DB_NAME created successfully"
 ################################################################################
 log_info "Step 5: Creating application group..."
 
-if getent group $APP_GROUP > /dev/null 2>&1; then
+if getent group "$APP_GROUP" > /dev/null 2>&1; then
     log_warning "Group $APP_GROUP already exists"
 else
-    groupadd $APP_GROUP
+    groupadd "$APP_GROUP"
     log_info "Group $APP_GROUP created successfully"
 fi
 
@@ -116,7 +124,7 @@ if id "$APP_USER" &>/dev/null; then
     log_warning "User $APP_USER already exists"
 else
     # Create system user (no login shell, no home directory)
-    useradd -r -g $APP_GROUP -s /usr/sbin/nologin $APP_USER
+    useradd -r -g "$APP_GROUP" -s /usr/sbin/nologin "$APP_USER"
     log_info "User $APP_USER created successfully"
 fi
 
@@ -140,33 +148,39 @@ log_info "Step 8: Deploying application files to $APP_DIR..."
 
 # Create application directory if it doesn't exist
 if [ ! -d "$APP_DIR" ]; then
-    mkdir -p $APP_DIR
+    mkdir -p "$APP_DIR"
     log_info "Created directory $APP_DIR"
 else
     log_warning "Directory $APP_DIR already exists"
 fi
 
 # If there's a zip file in the current directory, extract it
-# Adjust this based on your actual application package
 if [ -f "webapp.zip" ]; then
     log_info "Extracting webapp.zip to $APP_DIR..."
-    unzip -o webapp.zip -d $APP_DIR
-elif [ -d "webapp" ]; then
-    log_info "Copying webapp directory to $APP_DIR..."
-    cp -r webapp/* $APP_DIR/
+    unzip -o webapp.zip -d "$APP_DIR"
 else
-    log_warning "No webapp.zip or webapp directory found. Please manually copy application files to $APP_DIR"
+    # If no zip, copy current directory contents (excluding setup.sh, .env, etc.)
+    log_info "Copying application files to $APP_DIR..."
+    cp -r ./*.py "$APP_DIR/" 2>/dev/null || true
+    cp requirements.txt "$APP_DIR/" 2>/dev/null || true
+    cp pytest.ini "$APP_DIR/" 2>/dev/null || true
+    [ -d "routers" ] && cp -r routers "$APP_DIR/"
+    [ -d "models" ] && cp -r models "$APP_DIR/"
+    [ -d "schemas" ] && cp -r schemas "$APP_DIR/"
+    [ -d "auth" ] && cp -r auth "$APP_DIR/"
+    [ -d "core" ] && cp -r core "$APP_DIR/"
+    [ -d "tests" ] && cp -r tests "$APP_DIR/"
 fi
 
 # Create virtual environment
 log_info "Creating Python virtual environment..."
-python3 -m venv $APP_DIR/venv
+python3 -m venv "$APP_DIR/venv"
 
 # Install Python dependencies
 if [ -f "$APP_DIR/requirements.txt" ]; then
     log_info "Installing Python dependencies..."
-    $APP_DIR/venv/bin/pip install --upgrade pip
-    $APP_DIR/venv/bin/pip install -r $APP_DIR/requirements.txt
+    "$APP_DIR/venv/bin/pip" install --upgrade pip
+    "$APP_DIR/venv/bin/pip" install -r "$APP_DIR/requirements.txt"
     log_info "Python dependencies installed successfully"
 else
     log_warning "requirements.txt not found in $APP_DIR"
@@ -178,22 +192,22 @@ fi
 log_info "Step 9: Setting file permissions..."
 
 # Change ownership of application directory
-chown -R $APP_USER:$APP_GROUP $APP_DIR
+chown -R "$APP_USER:$APP_GROUP" "$APP_DIR"
 
 # Set directory permissions (755 - rwxr-xr-x)
-find $APP_DIR -type d -exec chmod 755 {} \;
+find "$APP_DIR" -type d -exec chmod 755 {} \;
 
 # Set file permissions (644 - rw-r--r--)
-find $APP_DIR -type f -exec chmod 644 {} \;
+find "$APP_DIR" -type f -exec chmod 644 {} \;
 
 # Make Python scripts executable
 if [ -f "$APP_DIR/main.py" ]; then
-    chmod 755 $APP_DIR/main.py
+    chmod 755 "$APP_DIR/main.py"
 fi
 
 # Make virtual environment binaries executable
 if [ -d "$APP_DIR/venv/bin" ]; then
-    chmod 755 $APP_DIR/venv/bin/*
+    chmod 755 "$APP_DIR"/venv/bin/*
 fi
 
 log_info "File permissions set successfully"
@@ -203,19 +217,20 @@ log_info "File permissions set successfully"
 ################################################################################
 log_info "Step 10: Creating environment configuration..."
 
-# Create .env file with database configuration
-cat > $APP_DIR/.env << EOF
-DATABASE_URL=postgresql+asyncpg://$DB_USER:$DB_PASSWORD@localhost:5432/$DB_NAME
-ENVIRONMENT=production
-EOF
-
-chown $APP_USER:$APP_GROUP $APP_DIR/.env
-chmod 600 $APP_DIR/.env
-
-log_info "Environment configuration created"
+# Check if .env file exists in current directory (where script is run)
+if [ -f ".env" ]; then
+    log_info "Found .env file, copying to application directory..."
+    cp .env "$APP_DIR/.env"
+    chown "$APP_USER:$APP_GROUP" "$APP_DIR/.env"
+    chmod 600 "$APP_DIR/.env"
+    log_info "Using provided .env configuration"
+else
+    log_warning "No .env file found!"
+    log_warning "Please create $APP_DIR/.env with DATABASE_URL before starting the application"
+fi
 
 ################################################################################
-# Step 11: Create Systemd Service (Optional but Recommended)
+# Step 11: Create Systemd Service
 ################################################################################
 log_info "Step 11: Creating systemd service..."
 
@@ -268,5 +283,5 @@ echo ""
 log_info "To view application logs:"
 log_info "  sudo journalctl -u csye6225-webapp.service -f"
 echo ""
-log_warning "IMPORTANT: Update the DB_PASSWORD in this script and $APP_DIR/.env before running in production!"
+log_warning "IMPORTANT: Ensure DB_PASSWORD in this script matches the password in .env file!"
 echo ""
