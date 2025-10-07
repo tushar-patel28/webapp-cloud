@@ -15,14 +15,14 @@ GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
 NC='\033[0m' # No Color
 
-# Check if .env file exists
-if [ ! -f ".env" ]; then
-    echo -e "${RED}[ERROR]${NC} .env file not found! Cannot proceed."
+# Check if setup.env file exists
+if [ ! -f "setup.env" ]; then
+    echo -e "${RED}[ERROR]${NC} setup.env file not found! Cannot proceed."
     exit 1
 fi
 
-# Extract configuration from .env file
-DATABASE_URL=$(grep "DATABASE_URL" .env | cut -d'=' -f2)
+# Extract configuration from setup.env file
+DATABASE_URL=$(grep "DATABASE_URL" setup.env | cut -d'=' -f2)
 APP_USER=$(echo "$DATABASE_URL" | sed 's/.*:\/\/\([^:]*\):.*/\1/')
 DB_PASSWORD=$(echo "$DATABASE_URL" | sed 's/.*:\/\/[^:]*:\([^@]*\)@.*/\1/')
 DB_NAME=$(echo "$DATABASE_URL" | sed 's/.*\/\([^?]*\).*/\1/')
@@ -69,7 +69,7 @@ log_info "System packages upgraded successfully"
 # Step 3: Install PostgreSQL
 ################################################################################
 log_info "Step 3: Installing PostgreSQL..."
-apt install -y postgresql postgresql-contrib
+apt install -y postgresql postgresql-contrib unzip
 
 # Start and enable PostgreSQL service
 systemctl start postgresql
@@ -129,22 +129,9 @@ else
 fi
 
 ################################################################################
-# Step 7: Install Python and Dependencies
+# Step 7: Deploy Application Files
 ################################################################################
-log_info "Step 7: Installing Python and dependencies..."
-
-# Install Python and required packages
-apt install -y python3 python3-pip python3-venv
-
-# Install build dependencies
-apt install -y build-essential libpq-dev
-
-log_info "Python and dependencies installed successfully"
-
-################################################################################
-# Step 8: Deploy Application Files
-################################################################################
-log_info "Step 8: Deploying application files to $APP_DIR..."
+log_info "Step 7: Deploying application files to $APP_DIR..."
 
 # Create application directory if it doesn't exist
 if [ ! -d "$APP_DIR" ]; then
@@ -154,23 +141,35 @@ else
     log_warning "Directory $APP_DIR already exists"
 fi
 
-# If there's a zip file in the current directory, extract it
+# Check for webapp.zip and extract it
 if [ -f "webapp.zip" ]; then
-    log_info "Extracting webapp.zip to $APP_DIR..."
+    log_info "Found webapp.zip, extracting to $APP_DIR..."
     unzip -o webapp.zip -d "$APP_DIR"
+    log_info "Application files extracted successfully"
 else
-    # If no zip, copy current directory contents (excluding setup.sh, .env, etc.)
-    log_info "Copying application files to $APP_DIR..."
-    cp -r ./*.py "$APP_DIR/" 2>/dev/null || true
-    cp requirements.txt "$APP_DIR/" 2>/dev/null || true
-    cp pytest.ini "$APP_DIR/" 2>/dev/null || true
-    [ -d "routers" ] && cp -r routers "$APP_DIR/"
-    [ -d "models" ] && cp -r models "$APP_DIR/"
-    [ -d "schemas" ] && cp -r schemas "$APP_DIR/"
-    [ -d "auth" ] && cp -r auth "$APP_DIR/"
-    [ -d "core" ] && cp -r core "$APP_DIR/"
-    [ -d "tests" ] && cp -r tests "$APP_DIR/"
+    log_error "webapp.zip not found in current directory!"
+    exit 1
 fi
+
+# Copy .env file to application directory
+if [ -f ".env" ]; then
+    log_info "Copying .env file to application directory..."
+    cp .env "$APP_DIR/.env"
+    chown "$APP_USER:$APP_GROUP" "$APP_DIR/.env"
+    chmod 600 "$APP_DIR/.env"
+    log_info ".env file copied successfully"
+else
+    log_error ".env file not found!"
+    exit 1
+fi
+
+################################################################################
+# Step 8: Install Python and Dependencies
+################################################################################
+log_info "Step 8: Installing Python and dependencies..."
+
+# Install Python and required packages
+apt install -y python3 python3-pip python3-venv build-essential libpq-dev
 
 # Create virtual environment
 log_info "Creating Python virtual environment..."
@@ -213,20 +212,59 @@ fi
 log_info "File permissions set successfully"
 
 ################################################################################
-# Step 10: Create Environment Configuration
+# Step 10: Create Systemd Service
 ################################################################################
-log_info "Step 10: Creating environment configuration..."
+log_info "Step 10: Creating systemd service..."
 
-# Check if .env file exists in current directory (where script is run)
-if [ -f ".env" ]; then
-    log_info "Found .env file, copying to application directory..."
-    cp .env "$APP_DIR/.env"
-    chown "$APP_USER:$APP_GROUP" "$APP_DIR/.env"
-    chmod 600 "$APP_DIR/.env"
-    log_info "Using provided .env configuration"
+SERVICE_FILE="/etc/systemd/system/csye6225-webapp.service"
+
+cat > "$SERVICE_FILE" << EOF
+[Unit]
+Description=CSYE6225 Web Application
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=$APP_USER
+Group=$APP_GROUP
+WorkingDirectory=$APP_DIR
+Environment="PATH=$APP_DIR/venv/bin"
+EnvironmentFile=$APP_DIR/.env
+ExecStart=$APP_DIR/venv/bin/python -m uvicorn main:app --host 0.0.0.0 --port 8080
+Restart=always
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+log_info "Systemd service file created at $SERVICE_FILE"
+
+# Reload systemd daemon
+systemctl daemon-reload
+log_info "Systemd daemon reloaded"
+
+# Enable service to start on boot
+systemctl enable csye6225-webapp.service
+log_info "Service enabled to start on boot"
+
+# Start the service
+log_info "Starting application service..."
+systemctl start csye6225-webapp.service
+
+# Wait a moment for service to start
+sleep 3
+
+# Check service status
+if systemctl is-active --quiet csye6225-webapp.service; then
+    log_info "Application service started successfully!"
 else
-    log_warning "No .env file found!"
-    log_warning "Please create $APP_DIR/.env with DATABASE_URL before starting the application"
+    log_warning "Service may not have started properly"
+    log_warning "Check status with: sudo systemctl status csye6225-webapp.service"
+    log_warning "Check logs with: sudo journalctl -u csye6225-webapp.service -n 50"
 fi
 
 ################################################################################
@@ -243,14 +281,13 @@ log_info "Application group: $APP_GROUP"
 log_info "Database name: $DB_NAME"
 log_info "Database user: $DB_USER"
 echo ""
-log_info "To start the application:"
-log_info "  sudo systemctl start csye6225-webapp.service"
+log_info "Service Management Commands:"
+log_info "  Start:   sudo systemctl start csye6225-webapp.service"
+log_info "  Stop:    sudo systemctl stop csye6225-webapp.service"
+log_info "  Restart: sudo systemctl restart csye6225-webapp.service"
+log_info "  Status:  sudo systemctl status csye6225-webapp.service"
+log_info "  Logs:    sudo journalctl -u csye6225-webapp.service -f"
 echo ""
-log_info "To check application status:"
-log_info "  sudo systemctl status csye6225-webapp.service"
-echo ""
-log_info "To view application logs:"
-log_info "  sudo journalctl -u csye6225-webapp.service -f"
-echo ""
-log_warning "IMPORTANT: Ensure DB_PASSWORD in this script matches the password in .env file!"
+log_info "Test the application:"
+log_info "  curl http://localhost:8080/healthz"
 echo ""
