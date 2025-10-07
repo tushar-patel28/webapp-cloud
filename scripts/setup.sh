@@ -151,17 +151,12 @@ else
     exit 1
 fi
 
-# Copy .env file to application directory
-if [ -f ".env" ]; then
-    log_info "Copying .env file to application directory..."
-    cp .env "$APP_DIR/.env"
-    chown "$APP_USER:$APP_GROUP" "$APP_DIR/.env"
-    chmod 600 "$APP_DIR/.env"
-    log_info ".env file copied successfully"
-else
-    log_error ".env file not found!"
-    exit 1
-fi
+# Copy setup.env file to application directory as .env
+log_info "Copying setup.env file to application directory as .env..."
+cp setup.env "$APP_DIR/.env"
+chown "$APP_USER:$APP_GROUP" "$APP_DIR/.env"
+chmod 600 "$APP_DIR/.env"
+log_info "setup.env file copied successfully"
 
 ################################################################################
 # Step 8: Install Python and Dependencies
