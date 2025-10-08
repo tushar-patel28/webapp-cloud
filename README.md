@@ -1,4 +1,4 @@
-# Cloud-Native Web Application - Assignment 3
+# Cloud-Native Web Application - Assignment 4
 
 A RESTful web API built with cloud-native principles, featuring user management, product management, and comprehensive authentication/authorization.
 
