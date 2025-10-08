@@ -242,24 +242,16 @@ log_info "Starting the application..."
 
 cd "$APP_DIR"
 
-# Start the application in the background as the csye6225 user
-sudo -u "$APP_USER" bash -c "cd $APP_DIR && source venv/bin/activate && nohup python -m uvicorn main:app --host 0.0.0.0 --port 8080 > /var/log/csye6225-webapp.log 2>&1 &"
-
-# Wait a moment for the application to start
-sleep 3
-
-# Check if the application is running
-if pgrep -f "uvicorn main:app" > /dev/null; then
-    log_info "Application started successfully!"
-    log_info "Application is running on: http://localhost:8080"
-else
-    log_warning "Application may not have started properly"
-    log_warning "Check logs at: /var/log/csye6225-webapp.log"
-fi
+# Create log directory in app folder
+mkdir -p "$APP_DIR/logs"
+chown "$APP_USER:$APP_GROUP" "$APP_DIR/logs"
 
 echo ""
-log_info "View logs: tail -f /var/log/csye6225-webapp.log"
+log_info "=============================================="
+log_info "Starting application in foreground mode..."
+log_info "Press Ctrl+C to stop the application"
+log_info "=============================================="
 echo ""
-log_info "Test the application:"
-log_info "  curl http://localhost:8080/healthz"
-echo ""
+
+# Start the application in foreground as the csye6225 user
+sudo -u "$APP_USER" bash -c "cd $APP_DIR && source venv/bin/activate && python -m uvicorn main:app --host 0.0.0.0 --port 8080"
