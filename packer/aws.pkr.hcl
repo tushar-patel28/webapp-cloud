@@ -8,28 +8,29 @@ packer {
 }
 
 variable "aws_region" {
-  type    = string
-  default = "us-east-1"
+  type        = string
+  description = "AWS region for AMI build"
 }
 
 variable "source_ami" {
-  type    = string
-  default = "ami-0e8459476fed2e23b" # Ubuntu 24.04 LTS in us-east-1
+  type        = string
+  description = "Source AMI ID for Ubuntu 24.04 LTS"
 }
 
 variable "ssh_username" {
-  type    = string
-  default = "ubuntu"
+  type        = string
+  default     = "ubuntu"
+  description = "SSH username for source AMI"
 }
 
 variable "subnet_id" {
-  type    = string
-  default = ""
+  type        = string
+  description = "Subnet ID for AMI build"
 }
 
 variable "ami_prefix" {
-  type    = string
-  default = "csye6225"
+  type        = string
+  description = "Prefix for AMI name"
 }
 
 variable "demo_account_id" {
@@ -46,7 +47,7 @@ source "amazon-ebs" "ubuntu" {
   subnet_id     = var.subnet_id
 
   ami_description = "Custom AMI for CSYE6225 Web Application"
-  
+
   # Share with demo account
   ami_users = var.demo_account_id != "" ? [var.demo_account_id] : []
 

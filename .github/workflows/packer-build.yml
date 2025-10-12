@@ -1,0 +1,125 @@
+name: Build Custom AMI with Packer
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  integration-test:
+    name: Run Integration Tests
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: test_password
+          POSTGRES_DB: healthcheck_test_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.2'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Wait for PostgreSQL
+        run: |
+          until pg_isready -h localhost -p 5432 -U postgres; do
+            echo "Waiting for PostgreSQL..."
+            sleep 2
+          done
+
+      - name: Set up test database
+        env:
+          DATABASE_URL: postgresql+asyncpg://postgres:test_password@localhost:5432/healthcheck_test_db
+        run: |
+          python test_server.py &
+          sleep 5
+
+      - name: Run integration tests
+        env:
+          DATABASE_URL: postgresql+asyncpg://postgres:test_password@localhost:5432/healthcheck_test_db
+        run: |
+          pytest tests/ -v --color=yes
+
+  build-ami:
+    name: Build AMI with Packer
+    needs: integration-test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Create application artifact
+        run: |
+          zip -r webapp.zip auth core models routers schemas main.py database.py requirements.txt
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Setup Packer
+        uses: hashicorp/setup-packer@main
+        with:
+          version: "latest"
+
+      - name: Initialize Packer
+        run: packer init packer/aws.pkr.hcl
+
+      - name: Get default VPC subnet
+        id: subnet
+        run: |
+          SUBNET_ID=$(aws ec2 describe-subnets \
+            --filters "Name=vpc-id,Values=$(aws ec2 describe-vpcs --filters Name=is-default,Values=true --query 'Vpcs[0].VpcId' --output text)" \
+            --query 'Subnets[0].SubnetId' \
+            --output text)
+          echo "subnet_id=$SUBNET_ID" >> $GITHUB_OUTPUT
+
+      - name: Build AMI
+        run: |
+          packer build \
+            -var "aws_region=${{ secrets.AWS_REGION }}" \
+            -var "subnet_id=${{ steps.subnet.outputs.subnet_id }}" \
+            -var "demo_account_id=${{ secrets.AWS_DEMO_ACCOUNT_ID }}" \
+            packer/aws.pkr.hcl
+
+      - name: Get AMI ID
+        id: ami
+        run: |
+          AMI_ID=$(aws ec2 describe-images \
+            --owners self \
+            --filters "Name=name,Values=csye6225-*" \
+            --query 'Images | sort_by(@, &CreationDate) | [-1].ImageId' \
+            --output text)
+          echo "ami_id=$AMI_ID" >> $GITHUB_OUTPUT
+          echo "✅ AMI built successfully: $AMI_ID"
+
+      - name: Verify AMI sharing
+        run: |
+          aws ec2 describe-image-attribute \
+            --image-id ${{ steps.ami.outputs.ami_id }} \
+            --attribute launchPermission \
+            --query 'LaunchPermissions[*].UserId' \
+            --output text
