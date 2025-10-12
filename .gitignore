@@ -206,3 +206,15 @@ cython_debug/
 marimo/_static/
 marimo/_lsp/
 __marimo__/
+
+# Packer
+packer_cache/
+*.box
+webapp.zip
+packer/variables.pkrvars.hcl
+
+# Build artifacts
+*.zip
+*.tar.gz
+build/
+dist/
