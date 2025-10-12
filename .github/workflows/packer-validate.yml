@@ -22,6 +22,10 @@ jobs:
       - name: Initialize Packer
         run: packer init packer/aws.pkr.hcl
 
+      - name: Create dummy webapp.zip for validation
+        run: |
+          zip -r webapp.zip auth core models routers schemas main.py database.py requirements.txt
+
       - name: Format check Packer template
         run: |
           packer fmt -check packer/aws.pkr.hcl
