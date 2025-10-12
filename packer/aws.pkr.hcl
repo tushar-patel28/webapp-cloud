@@ -47,7 +47,7 @@ source "amazon-ebs" "ubuntu" {
   subnet_id     = var.subnet_id
 
   ami_description = "Custom AMI for CSYE6225 Web Application"
-  
+
   # Share with demo account
   ami_users = var.demo_account_id != "" ? [var.demo_account_id] : []
 
