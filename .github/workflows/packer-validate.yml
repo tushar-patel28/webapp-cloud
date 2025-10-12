@@ -1,0 +1,42 @@
+name: Packer Template Validation
+
+on:
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  packer-validate:
+    name: Validate Packer Template
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Packer
+        uses: hashicorp/setup-packer@main
+        with:
+          version: "latest"
+
+      - name: Initialize Packer
+        run: packer init packer/aws.pkr.hcl
+
+      - name: Format check Packer template
+        run: |
+          packer fmt -check packer/aws.pkr.hcl
+          if [ $? -ne 0 ]; then
+            echo "❌ Packer template is not formatted correctly"
+            echo "Run 'packer fmt packer/aws.pkr.hcl' to fix formatting"
+            exit 1
+          fi
+
+      - name: Validate Packer template
+        run: |
+          packer validate \
+            -var "aws_region=${{ vars.AWS_REGION }}" \
+            -var "source_ami=${{ vars.SOURCE_AMI_ID }}" \
+            -var "subnet_id=${{ vars.SUBNET_ID }}" \
+            -var "ami_prefix=${{ vars.AMI_PREFIX }}" \
+            -var "demo_account_id=${{ secrets.AWS_DEMO_ACCOUNT_ID }}" \
+            packer/aws.pkr.hcl
