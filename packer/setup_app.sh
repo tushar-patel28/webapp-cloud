@@ -7,6 +7,9 @@ echo "=== Starting application setup ==="
 sudo apt-get update
 sudo DEBIAN_FRONTEND=noninteractive apt-get upgrade -y
 
+# Install unzip
+sudo apt-get install -y unzip
+
 # Install PostgreSQL
 echo "Installing PostgreSQL..."
 sudo apt-get install -y postgresql postgresql-contrib
