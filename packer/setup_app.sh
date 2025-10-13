@@ -73,6 +73,10 @@ sudo cp /tmp/csye6225-webapp.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable csye6225-webapp.service
 
+# Remove git (assignment requirement)
+echo "Removing git..."
+sudo apt-get remove -y git
+
 # Clean up
 echo "Cleaning up..."
 sudo apt-get clean
