@@ -30,7 +30,7 @@ jobs:
         run: |
           packer fmt -check packer/aws.pkr.hcl
           if [ $? -ne 0 ]; then
-            echo "❌ Packer template is not formatted correctly"
+            echo "Packer template is not formatted correctly"
             echo "Run 'packer fmt packer/aws.pkr.hcl' to fix formatting"
             exit 1
           fi

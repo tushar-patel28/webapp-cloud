@@ -7,9 +7,17 @@ from models import Base, User, Product, HealthCheck
 logger = logging.getLogger(__name__)
 
 class Settings(BaseSettings):
-    database_url: str = "postgresql+asyncpg://postgres:Tushar28@localhost:5432/healthcheck_db"
-    host: str = "127.0.0.1"
+    db_host: str = "localhost"
+    db_port: int = 5432
+    db_name: str = "csye6225"
+    db_user: str = "csye6225"
+    db_password: str = "csye6225"
+    host: str = "0.0.0.0"
     port: int = 8080
+
+    @property
+    def database_url(self) -> str:
+        return f"postgresql+asyncpg://{self.db_user}:{self.db_password}@{self.db_host}:{self.db_port}/{self.db_name}"
 
     model_config = SettingsConfigDict(env_file=".env", case_sensitive=False)
 
