@@ -88,20 +88,13 @@ jobs:
       - name: Initialize Packer
         run: packer init packer/aws.pkr.hcl
 
-      - name: Get default VPC subnet
-        id: subnet
-        run: |
-          SUBNET_ID=$(aws ec2 describe-subnets \
-            --filters "Name=vpc-id,Values=$(aws ec2 describe-vpcs --filters Name=is-default,Values=true --query 'Vpcs[0].VpcId' --output text)" \
-            --query 'Subnets[0].SubnetId' \
-            --output text)
-          echo "subnet_id=$SUBNET_ID" >> $GITHUB_OUTPUT
-
       - name: Build AMI
         run: |
           packer build \
-            -var "aws_region=${{ secrets.AWS_REGION }}" \
-            -var "subnet_id=${{ steps.subnet.outputs.subnet_id }}" \
+            -var "aws_region=${{ vars.AWS_REGION }}" \
+            -var "source_ami=${{ vars.SOURCE_AMI_ID }}" \
+            -var "subnet_id=${{ vars.SUBNET_ID }}" \
+            -var "ami_prefix=${{ vars.AMI_PREFIX }}" \
             -var "demo_account_id=${{ secrets.AWS_DEMO_ACCOUNT_ID }}" \
             packer/aws.pkr.hcl
 
