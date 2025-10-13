@@ -9,9 +9,9 @@ logger = logging.getLogger(__name__)
 class Settings(BaseSettings):
     db_host: str = "localhost"
     db_port: int = 5432
-    db_name: str = "csye6225"
-    db_user: str = "csye6225"
-    db_password: str = "csye6225"
+    db_name: str = "healthcheck_db"
+    db_user: str = "postgres"
+    db_password: str = "Tushar28"
     host: str = "0.0.0.0"
     port: int = 8080
 
@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     def database_url(self) -> str:
         return f"postgresql+asyncpg://{self.db_user}:{self.db_password}@{self.db_host}:{self.db_port}/{self.db_name}"
 
-    model_config = SettingsConfigDict(env_file=".env", case_sensitive=False)
+    model_config = SettingsConfigDict(env_file=".env", case_sensitive=False, extra="allow")
 
 settings = Settings()
 
