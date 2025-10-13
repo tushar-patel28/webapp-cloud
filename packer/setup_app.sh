@@ -60,6 +60,8 @@ DB_PORT=5432
 DB_NAME=healthcheck_db
 DB_USER=csye6225
 DB_PASSWORD=csye6225
+HOST=0.0.0.0
+PORT=8080
 EOF
 
 sudo chown csye6225:csye6225 /opt/csye6225/.env
