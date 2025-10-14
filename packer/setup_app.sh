@@ -28,7 +28,7 @@ echo "Creating application directory..."
 sudo mkdir -p /opt/csye6225
 sudo chown csye6225:csye6225 /opt/csye6225
 
-# Copy application files (artifact will be copied by Packer)
+# Copy application files
 echo "Setting up application files..."
 cd /tmp
 sudo unzip -o webapp.zip -d /opt/csye6225/
@@ -47,21 +47,21 @@ sudo systemctl start postgresql
 sudo systemctl enable postgresql
 
 # Create database and user
-sudo -u postgres psql -c "CREATE DATABASE healthcheck_db;" || true
-sudo -u postgres psql -c "CREATE USER csye6225 WITH PASSWORD 'csye6225';" || true
-sudo -u postgres psql -c "GRANT ALL PRIVILEGES ON DATABASE healthcheck_db TO csye6225;" || true
-sudo -u postgres psql -d healthcheck_db -c "GRANT ALL ON SCHEMA public TO csye6225;" || true
+sudo -u postgres psql -c "CREATE DATABASE ${PROD_DB_NAME};" || true
+sudo -u postgres psql -c "CREATE USER ${PROD_DB_USER} WITH PASSWORD '${PROD_DB_PASSWORD}';" || true
+sudo -u postgres psql -c "GRANT ALL PRIVILEGES ON DATABASE ${PROD_DB_NAME} TO ${PROD_DB_USER};" || true
+sudo -u postgres psql -d ${PROD_DB_NAME} -c "GRANT ALL ON SCHEMA public TO ${PROD_DB_USER};" || true
 
 # Create .env file
 echo "Creating .env file..."
 sudo tee /opt/csye6225/.env > /dev/null <<EOF
 DB_HOST=localhost
-DB_PORT=5432
-DB_NAME=healthcheck_db
-DB_USER=csye6225
-DB_PASSWORD=csye6225
+DB_PORT=${PROD_DB_PORT}
+DB_NAME=${PROD_DB_NAME}
+DB_USER=${PROD_DB_USER}
+DB_PASSWORD=${PROD_DB_PASSWORD}
 HOST=0.0.0.0
-PORT=8080
+PORT=${PROD_APP_PORT}
 EOF
 
 sudo chown csye6225:csye6225 /opt/csye6225/.env
@@ -73,7 +73,7 @@ sudo cp /tmp/csye6225-webapp.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable csye6225-webapp.service
 
-# Remove git (assignment requirement)
+# Remove git
 echo "Removing git..."
 sudo apt-get remove -y git
 
