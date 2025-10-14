@@ -1,13 +1,16 @@
 name: Build Custom AMI with Packer
 
 on:
-  push:
+  pull_request:
+    types: 
+      - closed
     branches:
       - main
 
 jobs:
   integration-test:
     name: Run Integration Tests
+    if: github.event.pull_request.merged == true
     runs-on: ubuntu-latest
 
     services:
@@ -128,7 +131,12 @@ jobs:
             -var "subnet_id=${{ steps.subnet.outputs.subnet_id }}" \
             -var "ami_prefix=${{ vars.AMI_PREFIX || 'csye6225' }}" \
             -var "demo_account_id=${{ secrets.AWS_DEMO_ACCOUNT_ID }}" \
-            packer/aws.pkr.hcl
+            -var "prod_db_name=${{ secrets.PROD_DB_NAME }}" \
+            -var "prod_db_user=${{ secrets.PROD_DB_USER }}" \
+            -var "prod_db_password=${{ secrets.PROD_DB_PASSWORD }}" \
+            -var "prod_db_port=${{ secrets.PROD_DB_PORT }}" \
+            -var "prod_app_port=${{ secrets.PROD_APP_PORT }}" \
+             packer/aws.pkr.hcl
 
       - name: Get AMI ID
         id: ami

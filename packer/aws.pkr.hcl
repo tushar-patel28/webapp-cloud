@@ -38,6 +38,33 @@ variable "demo_account_id" {
   default = ""
 }
 
+variable "prod_db_name" {
+  type      = string
+  sensitive = false
+}
+
+variable "prod_db_user" {
+  type      = string
+  sensitive = false
+}
+
+variable "prod_db_password" {
+  type      = string
+  sensitive = true
+}
+
+variable "prod_db_port" {
+  type      = string
+  default   = "5432"
+  sensitive = false
+}
+
+variable "prod_app_port" {
+  type      = string
+  default   = "8080"
+  sensitive = false
+}
+
 source "amazon-ebs" "ubuntu" {
   ami_name      = "${var.ami_prefix}-${formatdate("YYYY-MM-DD-hhmm", timestamp())}"
   instance_type = "t2.micro"
@@ -85,6 +112,13 @@ build {
   # Upload and execute setup script
   provisioner "shell" {
     script = "./packer/setup_app.sh"
+    environment_vars = [
+      "PROD_DB_NAME=${var.prod_db_name}",
+      "PROD_DB_USER=${var.prod_db_user}",
+      "PROD_DB_PASSWORD=${var.prod_db_password}",
+      "PROD_DB_PORT=${var.prod_db_port}",
+      "PROD_APP_PORT=${var.prod_app_port}"
+    ]
   }
 
   # Verify installation
