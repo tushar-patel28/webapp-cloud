@@ -55,13 +55,11 @@ variable "prod_db_password" {
 
 variable "prod_db_port" {
   type      = string
-  default   = "5432"
   sensitive = false
 }
 
 variable "prod_app_port" {
   type      = string
-  default   = "8080"
   sensitive = false
 }
 
