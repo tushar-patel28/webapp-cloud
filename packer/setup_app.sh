@@ -64,6 +64,7 @@ HOST=0.0.0.0
 PORT=${PROD_APP_PORT}
 EOF
 
+# Set Permission
 sudo chown csye6225:csye6225 /opt/csye6225/.env
 sudo chmod 600 /opt/csye6225/.env
 
