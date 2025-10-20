@@ -2,6 +2,10 @@ from datetime import datetime, timezone
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy import String, Integer, DateTime, ForeignKey, Index, CheckConstraint
 from .base import Base
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .image import Image
 
 class Product(Base):
     """Product model for inventory management."""
@@ -69,6 +73,13 @@ class Product(Base):
     owner: Mapped["User"] = relationship(
         "User",
         back_populates="products"
+    )
+    
+    # Relationship to images
+    images: Mapped[list["Image"]] = relationship(
+        "Image",
+        back_populates="product",
+        cascade="all, delete-orphan"
     )
 
     __table_args__ = (

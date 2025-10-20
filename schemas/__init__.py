@@ -12,6 +12,7 @@ from .product import (
     ProductResponse,
     ProductCreateResponse
 )
+from .image import ImageResponse
 
 __all__ = [
     "UserCreateRequest",
@@ -22,5 +23,6 @@ __all__ = [
     "ProductCreateRequest",
     "ProductUpdateRequest", 
     "ProductResponse",
-    "ProductCreateResponse"
+    "ProductCreateResponse",
+    "ImageResponse"
 ]
