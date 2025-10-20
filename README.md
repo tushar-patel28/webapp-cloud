@@ -4,6 +4,7 @@ A RESTful web API built with cloud-native principles, featuring user management,
 
 API Building done.
 API Testing Done.
+VPC Built
 
 ## Overview
 
