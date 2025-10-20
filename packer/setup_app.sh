@@ -10,10 +10,6 @@ sudo DEBIAN_FRONTEND=noninteractive apt-get upgrade -y
 # Install unzip
 sudo apt-get install -y unzip
 
-# Install PostgreSQL
-echo "Installing PostgreSQL..."
-sudo apt-get install -y postgresql postgresql-contrib
-
 # Install Python and pip
 echo "Installing Python..."
 sudo apt-get install -y python3 python3-pip python3-venv
@@ -41,27 +37,22 @@ sudo -u csye6225 python3 -m venv venv
 sudo -u csye6225 /opt/csye6225/venv/bin/pip install --upgrade pip
 sudo -u csye6225 /opt/csye6225/venv/bin/pip install -r /opt/csye6225/requirements.txt
 
-# Configure PostgreSQL
-echo "Configuring PostgreSQL..."
-sudo systemctl start postgresql
-sudo systemctl enable postgresql
+# NOTE: No local database is installed
+# Database connection will be configured via user data to use RDS
 
-# Create database and user
-sudo -u postgres psql -c "CREATE DATABASE ${PROD_DB_NAME};" || true
-sudo -u postgres psql -c "CREATE USER ${PROD_DB_USER} WITH PASSWORD '${PROD_DB_PASSWORD}';" || true
-sudo -u postgres psql -c "GRANT ALL PRIVILEGES ON DATABASE ${PROD_DB_NAME} TO ${PROD_DB_USER};" || true
-sudo -u postgres psql -d ${PROD_DB_NAME} -c "GRANT ALL ON SCHEMA public TO ${PROD_DB_USER};" || true
-
-# Create .env file
-echo "Creating .env file..."
+# Create placeholder .env file (will be updated by user data)
+echo "Creating placeholder .env file..."
 sudo tee /opt/csye6225/.env > /dev/null <<EOF
+# Placeholder - will be updated by EC2 user data
 DB_HOST=localhost
-DB_PORT=${PROD_DB_PORT}
-DB_NAME=${PROD_DB_NAME}
-DB_USER=${PROD_DB_USER}
-DB_PASSWORD=${PROD_DB_PASSWORD}
+DB_PORT=5432
+DB_NAME=csye6225
+DB_USER=csye6225
+DB_PASSWORD=changeme
 HOST=0.0.0.0
-PORT=${PROD_APP_PORT}
+PORT=8080
+S3_BUCKET_NAME=
+AWS_REGION=us-east-1
 EOF
 
 # Set Permission
@@ -84,3 +75,4 @@ sudo apt-get clean
 sudo rm -rf /tmp/webapp.zip /tmp/csye6225-webapp.service
 
 echo "=== Application setup complete ==="
+echo "NOTE: Application will start after user data configures RDS connection"

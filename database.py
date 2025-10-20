@@ -2,7 +2,7 @@ import logging
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
 
-from models import Base, User, Product, HealthCheck
+from models import Base, User, Product, HealthCheck, Image
 
 logger = logging.getLogger(__name__)
 
@@ -14,6 +14,10 @@ class Settings(BaseSettings):
     db_password: str = "Tushar28"
     host: str = "0.0.0.0"
     port: int = 8080
+    
+    # S3 Configuration
+    s3_bucket_name: str = ""
+    aws_region: str = "us-east-1"
 
     @property
     def database_url(self) -> str:
