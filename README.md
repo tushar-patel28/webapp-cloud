@@ -1,9 +1,10 @@
-# Cloud-Native Web Application - Assignment 5
+# Cloud-Native Web Application - Assignment 6
 
 A RESTful web API built with cloud-native principles, featuring user management, product management, and comprehensive authentication/authorization.
 
 API Building done.
 API Testing Done.
+VPC Built
 
 ## Overview
 

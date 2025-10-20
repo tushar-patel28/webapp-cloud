@@ -43,9 +43,4 @@ jobs:
             -var "subnet_id=${{ vars.SUBNET_ID }}" \
             -var "ami_prefix=${{ vars.AMI_PREFIX }}" \
             -var "demo_account_id=${{ secrets.AWS_DEMO_ACCOUNT_ID }}" \
-            -var "prod_db_name=dummy" \
-            -var "prod_db_user=dummy" \
-            -var "prod_db_password=dummy" \
-            -var "prod_db_port=5432" \
-            -var "prod_app_port=8080" \
             packer/aws.pkr.hcl
