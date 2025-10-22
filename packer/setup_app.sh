@@ -10,6 +10,25 @@ sudo DEBIAN_FRONTEND=noninteractive apt-get upgrade -y
 # Install unzip
 sudo apt-get install -y unzip
 
+# Install PostgreSQL (FOR ASSIGNMENT 5)
+echo "Installing PostgreSQL..."
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y postgresql postgresql-contrib
+
+# Verify PostgreSQL installation
+if ! dpkg -l | grep -q postgresql; then
+    echo "ERROR: PostgreSQL failed to install"
+    exit 1
+fi
+
+echo "PostgreSQL installed successfully"
+
+# Start and enable PostgreSQL
+sudo systemctl start postgresql
+sudo systemctl enable postgresql
+
+# Wait for PostgreSQL to be ready
+sleep 5
+
 echo "Installing Python..."
 sudo apt-get install -y python3 python3-pip python3-venv
 
@@ -32,11 +51,24 @@ sudo -u csye6225 python3 -m venv venv
 sudo -u csye6225 /opt/csye6225/venv/bin/pip install --upgrade pip
 sudo -u csye6225 /opt/csye6225/venv/bin/pip install -r /opt/csye6225/requirements.txt
 
-# Database connection will be configured via user data to use RDS
+# Configure PostgreSQL database (TEMPORARY FOR ASSIGNMENT 5)
+echo "Configuring PostgreSQL database..."
+sudo -u postgres psql -c "CREATE DATABASE csye6225;" || true
+sudo -u postgres psql -c "CREATE USER csye6225 WITH PASSWORD 'changeme';" || true
+sudo -u postgres psql -c "GRANT ALL PRIVILEGES ON DATABASE csye6225 TO csye6225;" || true
+sudo -u postgres psql -d csye6225 -c "GRANT ALL ON SCHEMA public TO csye6225;" || true
 
-# Create placeholder .env file (will be updated by user data)
-echo "Creating placeholder .env file..."
-sudo cp /opt/csye6225/setup_app.env /opt/csye6225/.env
+# Create .env file with localhost database (TEMPORARY FOR ASSIGNMENT 5)
+echo "Creating .env file..."
+sudo tee /opt/csye6225/.env > /dev/null <<EOF
+DB_HOST=localhost
+DB_PORT=5432
+DB_NAME=csye6225
+DB_USER=csye6225
+DB_PASSWORD=changeme
+HOST=0.0.0.0
+PORT=8080
+EOF
 
 # Set Permission
 sudo chown csye6225:csye6225 /opt/csye6225/.env
@@ -55,4 +87,3 @@ sudo apt-get clean
 sudo rm -rf /tmp/webapp.zip /tmp/csye6225-webapp.service
 
 echo "=== Application setup complete ==="
-echo "NOTE: Application will start after user data configures RDS connection"
