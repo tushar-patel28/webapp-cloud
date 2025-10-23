@@ -52,8 +52,8 @@ def validate_image_file(file: UploadFile) -> None:
             detail=f"Invalid file extension. Only {', '.join(ALLOWED_EXTENSIONS)} are allowed"
         )
 
-async def upload_to_s3(file: UploadFile, product_id: int, image_id: int) -> str:
-    """Upload image to S3 and return the S3 path."""
+async def upload_to_s3(file: UploadFile, product_id: int, image_id: int) -> tuple:
+    """Upload image to S3 and return the S3 path, etag, and last_modified."""
     try:
         # Generate unique file name
         file_ext = os.path.splitext(file.filename)[1].lower()
@@ -83,10 +83,20 @@ async def upload_to_s3(file: UploadFile, product_id: int, image_id: int) -> str:
             }
         )
         
-        # Return S3 path
+        # Get S3 object metadata
+        response = s3_client.head_object(
+            Bucket=settings.s3_bucket_name,
+            Key=s3_key
+        )
+        
+        # Extract metadata
+        etag = response['ETag'].strip('"')
+        last_modified = response['LastModified']
+        
+        # Return S3 path and metadata
         s3_path = f"s3://{settings.s3_bucket_name}/{s3_key}"
         logger.info(f"Uploaded image to S3: {s3_path}")
-        return s3_path
+        return s3_path, etag, last_modified
         
     except ClientError as e:
         logger.error(f"S3 upload error: {e}")
