@@ -264,7 +264,9 @@ async def get_all_product_images(
                 product_id=img.product_id,
                 file_name=img.file_name,
                 date_created=img.date_created,
-                s3_bucket_path=img.s3_bucket_path
+                s3_bucket_path=img.s3_bucket_path,
+                etag=img.etag,
+                last_modified=img.last_modified
             )
             for img in images
         ]
@@ -314,7 +316,9 @@ async def get_product_image(
             product_id=image.product_id,
             file_name=image.file_name,
             date_created=image.date_created,
-            s3_bucket_path=image.s3_bucket_path
+            s3_bucket_path=image.s3_bucket_path,
+            etag=image.etag,
+            last_modified=image.last_modified
         )
         
     except HTTPException:

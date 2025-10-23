@@ -6,9 +6,11 @@ from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
+import boto3
+from botocore.exceptions import ClientError
 
-from database import SessionLocal
-from models import Product, User
+from database import SessionLocal, settings
+from models import Product, User, Image
 from schemas.product import (
     ProductCreateRequest,
     ProductUpdateRequest, 
@@ -23,6 +25,9 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/v1/product", tags=["products"])
 
+# Initialize S3 client
+s3_client = boto3.client('s3', region_name=settings.aws_region)
+
 # Dependency to get database session
 async def get_db():
     async with SessionLocal() as session:
@@ -30,6 +35,32 @@ async def get_db():
             yield session
         finally:
             await session.close()
+
+async def delete_s3_images_for_product(product_id: int, db: AsyncSession) -> None:
+    """Delete all S3 images associated with a product."""
+    try:
+        # Get all images for the product
+        images = await db.execute(
+            select(Image).where(Image.product_id == product_id)
+        )
+        images = images.scalars().all()
+        
+        # Delete each image from S3
+        for image in images:
+            try:
+                # Extract bucket and key from S3 path
+                s3_path_parts = image.s3_bucket_path.replace("s3://", "").split("/", 1)
+                if len(s3_path_parts) == 2:
+                    bucket_name, s3_key = s3_path_parts
+                    s3_client.delete_object(Bucket=bucket_name, Key=s3_key)
+                    logger.info(f"Deleted S3 image: {image.s3_bucket_path}")
+            except Exception as e:
+                logger.error(f"Error deleting S3 image {image.s3_bucket_path}: {e}")
+                # Continue deleting other images even if one fails
+                
+    except Exception as e:
+        logger.error(f"Error retrieving images for product {product_id}: {e}")
+        # Don't raise - allow product deletion to continue
 
 @router.post("",
     response_model=ProductCreateResponse,
@@ -102,7 +133,7 @@ async def create_product(
     except Exception as e:
         await db.rollback()
         logger.error(f"Error creating product: {e}")
-        handle_database_error(e)  # Will raise 503 for DB connection errors
+        handle_database_error(e)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Product creation failed due to server error"
@@ -147,7 +178,7 @@ async def get_product(
         raise
     except Exception as e:
         logger.error(f"Error getting product {productId}: {e}")
-        handle_database_error(e)  # Will raise 503 for DB connection errors
+        handle_database_error(e)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Failed to retrieve product information"
@@ -222,7 +253,7 @@ async def update_product_put(
     except Exception as e:
         await db.rollback()
         logger.error(f"Error updating product {productId}: {e}")
-        handle_database_error(e)  # Will raise 503 for DB connection errors
+        handle_database_error(e)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Product update failed due to server error"
@@ -322,7 +353,7 @@ async def update_product_patch(
     except Exception as e:
         await db.rollback()
         logger.error(f"Error patching product {productId}: {e}")
-        handle_database_error(e)  # Will raise 503 for DB connection errors
+        handle_database_error(e)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Product update failed due to server error"
@@ -361,10 +392,14 @@ async def delete_product(
                 detail="You can only delete products that you own"
             )
         
+        # Delete all S3 images for this product BEFORE deleting from database
+        await delete_s3_images_for_product(productId, db)
+        
+        # Delete product (cascade will delete image records from DB)
         await db.delete(product)
         await db.commit()
         
-        logger.info(f"Deleted product {productId} by user {current_user.id}")
+        logger.info(f"Deleted product {productId} and all associated images by user {current_user.id}")
         
         return Response(status_code=status.HTTP_204_NO_CONTENT)
         
@@ -374,7 +409,7 @@ async def delete_product(
     except Exception as e:
         await db.rollback()
         logger.error(f"Error deleting product {productId}: {e}")
-        handle_database_error(e)  # Will raise 503 for DB connection errors
+        handle_database_error(e)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Product deletion failed due to server error"
