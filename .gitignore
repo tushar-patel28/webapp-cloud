@@ -136,6 +136,7 @@ celerybeat.pid
 
 # Environments
 setup.env
+setup_app.env
 .env
 .envrc
 .venv
