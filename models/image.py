@@ -39,6 +39,17 @@ class Image(Base):
         nullable=False
     )
     
+    # S3 metadata
+    etag: Mapped[str] = mapped_column(
+        String(255),
+        nullable=True
+    )
+    
+    last_modified: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True
+    )
+    
     # Relationship to product
     product: Mapped["Product"] = relationship(
         "Product",
