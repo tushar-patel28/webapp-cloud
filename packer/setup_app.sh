@@ -33,9 +33,9 @@ sudo -u csye6225 python3 -m venv venv
 sudo -u csye6225 /opt/csye6225/venv/bin/pip install --upgrade pip
 sudo -u csye6225 /opt/csye6225/venv/bin/pip install -r /opt/csye6225/requirements.txt
 
-# Copy template .env file (will be overwritten by user data)
-echo "Creating .env from template..."
-sudo cp /opt/csye6225/setup_app.env /opt/csye6225/.env
+# Create empty .env file (will be populated by user data)
+echo "Creating empty .env file..."
+sudo touch /opt/csye6225/.env
 sudo chown csye6225:csye6225 /opt/csye6225/.env
 sudo chmod 600 /opt/csye6225/.env
 
