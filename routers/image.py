@@ -193,11 +193,13 @@ async def upload_product_image(
         db.add(new_image)
         await db.flush()  # Get the image_id without committing
         
-        # Upload to S3
-        s3_path = await upload_to_s3(file, product_id, new_image.image_id)
+        # Upload to S3 and unpack the tuple
+        s3_path, etag, last_modified = await upload_to_s3(file, product_id, new_image.image_id)
         
-        # Update image record with S3 path
+        # Update image record with S3 path and metadata
         new_image.s3_bucket_path = s3_path
+        new_image.etag = etag
+        new_image.last_modified = last_modified
         
         await db.commit()
         await db.refresh(new_image)
