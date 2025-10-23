@@ -20,6 +20,7 @@ sudo useradd -r -g csye6225 -s /usr/sbin/nologin csye6225 || true
 echo "Creating application directory..."
 sudo mkdir -p /opt/csye6225
 sudo chown csye6225:csye6225 /opt/csye6225
+sudo chmod 755 /opt/csye6225
 
 echo "Setting up application files..."
 cd /tmp
@@ -32,13 +33,9 @@ sudo -u csye6225 python3 -m venv venv
 sudo -u csye6225 /opt/csye6225/venv/bin/pip install --upgrade pip
 sudo -u csye6225 /opt/csye6225/venv/bin/pip install -r /opt/csye6225/requirements.txt
 
-# Database connection will be configured via user data to use RDS
-
-# Create placeholder .env file (will be updated by user data)
-echo "Creating placeholder .env file..."
+# Copy template .env file (will be overwritten by user data)
+echo "Creating .env from template..."
 sudo cp /opt/csye6225/setup_app.env /opt/csye6225/.env
-
-# Set Permission
 sudo chown csye6225:csye6225 /opt/csye6225/.env
 sudo chmod 600 /opt/csye6225/.env
 
@@ -50,9 +47,13 @@ sudo systemctl enable csye6225-webapp.service
 echo "Removing git..."
 sudo apt-get remove -y git
 
+echo "Verifying setup..."
+echo "User: $(id csye6225)"
+echo "App dir: $(ls -ld /opt/csye6225)"
+echo "SystemD: $(systemctl is-enabled csye6225-webapp.service)"
+
 echo "Cleaning up..."
 sudo apt-get clean
 sudo rm -rf /tmp/webapp.zip /tmp/csye6225-webapp.service
 
 echo "=== Application setup complete ==="
-echo "NOTE: Application will start after user data configures RDS connection"
