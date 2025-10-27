@@ -1,68 +1,143 @@
 import logging
+import sys
+from pathlib import Path
 from contextlib import asynccontextmanager
 import uvicorn
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
+from statsd import StatsClient
+
 from database import create_tables, settings
 from routers.health import router as health_router
 from routers.user import router as user_router
 from routers.product import router as product_router
 from routers.image import router as image_router
 from core.exceptions import ServiceUnavailableError
+from middleware.metrics import MetricsMiddleware
 
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
+# Configure logging
+def setup_logging():
+    """Configure logging to both file and console."""
+    # Create log directory if it doesn't exist
+    log_dir = Path("/var/log/csye6225")
+    log_dir.mkdir(parents=True, exist_ok=True)
+    
+    # Set up root logger
+    logger = logging.getLogger()
+    logger.setLevel(logging.INFO)
+    
+    # Clear any existing handlers
+    logger.handlers.clear()
+    
+    # Formatter
+    formatter = logging.Formatter(
+        '%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+        datefmt='%Y-%m-%d %H:%M:%S'
+    )
+    
+    # Console handler
+    console_handler = logging.StreamHandler(sys.stdout)
+    console_handler.setLevel(logging.INFO)
+    console_handler.setFormatter(formatter)
+    logger.addHandler(console_handler)
+    
+    # File handler - logs will be picked up by CloudWatch
+    try:
+        file_handler = logging.FileHandler(
+            log_dir / "webapp.log",
+            mode='a',
+            encoding='utf-8'
+        )
+        file_handler.setLevel(logging.INFO)
+        file_handler.setFormatter(formatter)
+        logger.addHandler(file_handler)
+        logger.info(f"Logging to file: {log_dir / 'webapp.log'}")
+    except Exception as e:
+        logger.warning(f"Could not set up file logging: {e}")
+    
+    return logger
+
+logger = setup_logging()
+
+# Initialize StatsD client for CloudWatch metrics
+statsd_client = StatsClient(host='localhost', port=8125, prefix='webapp')
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    """Application lifespan events."""
     try:
+        logger.info("=" * 50)
+        logger.info("Application starting up...")
+        logger.info(f"Database: {settings.db_host}:{settings.db_port}/{settings.db_name}")
+        logger.info(f"S3 Bucket: {settings.s3_bucket_name}")
+        logger.info(f"AWS Region: {settings.aws_region}")
+        
         await create_tables()
-        logger.info("Startup complete.")
+        logger.info("Database tables initialized successfully")
+        logger.info("Application startup complete")
+        logger.info("=" * 50)
+        
     except Exception as e:
-        logger.error(f"Startup DB init skipped due to error: {e}")
+        logger.error(f"Application startup failed: {str(e)}", exc_info=True)
+        statsd_client.incr("app.startup.error")
+    
     yield
-    logger.info("Shutdown complete.")
+    
+    logger.info("Application shutting down...")
+    logger.info("Application shutdown complete")
 
 app = FastAPI(
-    title="Health Check API",
+    title="CSYE6225 Web Application",
     version="1.0.0",
     lifespan=lifespan,
     docs_url=None,
     redoc_url=None,
 )
 
+# Add metrics middleware
+app.add_middleware(MetricsMiddleware, statsd_client=statsd_client)
+
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request, exc):
-    """Convert 422 validation errors to 400 Bad Request with original messages"""
-    # Get the first error message
+    """Handle request validation errors (422 -> 400)."""
+    logger.warning(
+        f"Validation error on {request.method} {request.url.path}: {exc.errors()}"
+    )
     if exc.errors():
         error_msg = exc.errors()[0].get('msg', 'Invalid input')
-        return JSONResponse(
-            status_code=400,
-            content={"detail": error_msg}
-        )
-    
-    return JSONResponse(
-        status_code=400,
-        content={"detail": "Invalid input data"}
-    )
+        return JSONResponse(status_code=400, content={"detail": error_msg})
+    return JSONResponse(status_code=400, content={"detail": "Invalid input data"})
 
 @app.exception_handler(ValidationError)
 async def pydantic_validation_exception_handler(request, exc):
-    """Convert Pydantic validation errors to 400 Bad Request"""
-    return JSONResponse(
-        status_code=400,
-        content={"detail": "Bad Request"}
+    """Handle Pydantic validation errors."""
+    logger.warning(
+        f"Pydantic validation error on {request.method} {request.url.path}"
     )
+    return JSONResponse(status_code=400, content={"detail": "Bad Request"})
 
 @app.exception_handler(ServiceUnavailableError)
 async def service_unavailable_handler(request, exc):
-    """Handle 503 Service Unavailable errors"""
+    """Handle 503 Service Unavailable errors."""
+    logger.error(
+        f"Service unavailable on {request.method} {request.url.path}: {str(exc)}"
+    )
+    statsd_client.incr("app.service_unavailable")
+    return JSONResponse(status_code=503, content={"detail": "Service Unavailable"})
+
+@app.exception_handler(Exception)
+async def general_exception_handler(request, exc):
+    """Handle unexpected exceptions."""
+    logger.error(
+        f"Unhandled exception on {request.method} {request.url.path}: {str(exc)}",
+        exc_info=True
+    )
+    statsd_client.incr("app.error.unhandled")
     return JSONResponse(
-        status_code=503,
-        content={"detail": "Service Unavailable"}
+        status_code=500,
+        content={"detail": "Internal server error"}
     )
 
 # Include routers
@@ -71,5 +146,14 @@ app.include_router(user_router)
 app.include_router(product_router)
 app.include_router(image_router)
 
+# Store statsd client in app state for routers to access
+app.state.statsd = statsd_client
+
 if __name__ == "__main__":
-    uvicorn.run("main:app", host=settings.host, port=settings.port)
+    logger.info(f"Starting Uvicorn server on {settings.host}:{settings.port}")
+    uvicorn.run(
+        "main:app",
+        host=settings.host,
+        port=settings.port,
+        log_config=None 
+    )

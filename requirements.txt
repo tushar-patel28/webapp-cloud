@@ -37,3 +37,6 @@ flake8>=6.0.0
 
 psutil
 python-multipart==0.0.20
+
+statsd==4.0.1
+watchtower==3.3.1
