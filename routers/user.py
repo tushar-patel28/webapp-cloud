@@ -1,6 +1,7 @@
 import logging
+import time
 from datetime import datetime, timezone
-from fastapi import APIRouter, HTTPException, Depends, status, Path
+from fastapi import APIRouter, HTTPException, Depends, status, Path, Request
 from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
@@ -12,8 +13,7 @@ from schemas.user import (
     UserCreateRequest, 
     UserUpdateRequest, 
     UserResponse, 
-    UserCreateResponse,
-    ErrorResponse
+    UserCreateResponse
 )
 from auth import get_current_user, hash_password
 from core.exceptions import handle_database_error
@@ -22,7 +22,6 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/v1/user", tags=["users"])
 
-# Dependency to get database session
 async def get_db():
     async with SessionLocal() as session:
         try:
@@ -32,31 +31,34 @@ async def get_db():
 
 @router.post("", 
     response_model=UserCreateResponse,
-    status_code=status.HTTP_201_CREATED,
-    responses={
-        201: {"description": "User created"},
-        400: {"description": "Bad Request"}
-    })
+    status_code=status.HTTP_201_CREATED)
 async def create_user(
     user_data: UserCreateRequest,
+    request: Request,
     db: AsyncSession = Depends(get_db)
 ):
     """Create a new user account."""
+    statsd = request.app.state.statsd
+    
     try:
-        # Check if user already exists
+        # Track DB query - check existing user
+        start_time = time.time()
         existing_user = await db.execute(
             select(User).where(User.username == user_data.username.lower())
         )
+        statsd.timing("db.user.select.duration", (time.time() - start_time) * 1000)
+        
         if existing_user.scalar_one_or_none():
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"User with email address '{user_data.username}' already exists"
             )
         
-        # Hash the password
+        # Hash password
         hashed_password = hash_password(user_data.password)
         
-        # Create new user
+        # Track DB query - insert user
+        start_time = time.time()
         new_user = User(
             username=user_data.username.lower().strip(),
             password=hashed_password,
@@ -67,6 +69,7 @@ async def create_user(
         db.add(new_user)
         await db.commit()
         await db.refresh(new_user)
+        statsd.timing("db.user.insert.duration", (time.time() - start_time) * 1000)
         
         logger.info(f"Created new user: {new_user.username}")
         
@@ -81,6 +84,7 @@ async def create_user(
         
     except IntegrityError as e:
         await db.rollback()
+        statsd.incr("db.user.insert.error")
         error_msg = str(e.orig) if hasattr(e, 'orig') else str(e)
         if "username" in error_msg.lower() or "unique" in error_msg.lower():
             raise HTTPException(
@@ -96,31 +100,31 @@ async def create_user(
         raise
     except Exception as e:
         await db.rollback()
-        logger.error(f"Error creating user: {e}")
-        handle_database_error(e)  # Will raise 503 for DB connection errors
+        statsd.incr("db.user.error")
+        logger.error(f"Error creating user: {str(e)}", exc_info=True)
+        handle_database_error(e)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="User creation failed due to server error"
         )
 
 @router.get("/{userId}",
-    response_model=UserResponse,
-    responses={
-        200: {"description": "OK"},
-        401: {"description": "Unauthorized"},
-        403: {"description": "Forbidden"},
-        404: {"description": "Not Found"}
-    })
+    response_model=UserResponse)
 async def get_user(
     userId: int = Path(..., description="User ID"),
+    request: Request = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """Get user information by user ID. User can only access their own information."""
+    """Get user information by user ID."""
+    statsd = request.app.state.statsd
+    
     try:
-        # Find user by ID
+        # Track DB query
+        start_time = time.time()
         user = await db.execute(select(User).where(User.id == userId))
         user = user.scalar_one_or_none()
+        statsd.timing("db.user.select.duration", (time.time() - start_time) * 1000)
         
         if not user:
             raise HTTPException(
@@ -128,7 +132,6 @@ async def get_user(
                 detail=f"User with ID {userId} not found"
             )
         
-        # Check if the authenticated user is accessing their own data
         if current_user.id != userId:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -146,33 +149,32 @@ async def get_user(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Error getting user {userId}: {e}")
-        handle_database_error(e)  # Will raise 503 for DB connection errors
+        statsd.incr("db.user.error")
+        logger.error(f"Error getting user {userId}: {str(e)}", exc_info=True)
+        handle_database_error(e)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Failed to retrieve user information"
         )
 
 @router.put("/{userId}",
-    status_code=status.HTTP_204_NO_CONTENT,
-    responses={
-        204: {"description": "No Content"},
-        400: {"description": "Bad Request"},
-        401: {"description": "Unauthorized"},
-        403: {"description": "Forbidden"},
-        404: {"description": "Not Found"}
-    })
+    status_code=status.HTTP_204_NO_CONTENT)
 async def update_user(
     userId: int = Path(..., description="User ID"),
     user_updates: UserUpdateRequest = ...,
+    request: Request = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """Update user account information. User can only update their own information."""
+    """Update user account information."""
+    statsd = request.app.state.statsd
+    
     try:
-        # Find user by ID first  
+        # Track DB query - select user
+        start_time = time.time()
         user_query = await db.execute(select(User).where(User.id == userId))
         target_user = user_query.scalar_one_or_none()
+        statsd.timing("db.user.select.duration", (time.time() - start_time) * 1000)
         
         if not target_user:
             raise HTTPException(
@@ -180,14 +182,12 @@ async def update_user(
                 detail=f"User with ID {userId} not found"
             )
         
-        # Check if the authenticated user is updating their own data
         if current_user.id != userId:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="You can only update your own user information"
             )
         
-        # If username is provided, validate it cannot be changed
         if user_updates.username is not None:
             if user_updates.username.lower().strip() != target_user.username:
                 raise HTTPException(
@@ -195,16 +195,17 @@ async def update_user(
                     detail="Username cannot be changed"
                 )
         
-        # Update only first_name, last_name, and password
+        # Update fields
         target_user.first_name = user_updates.first_name.strip()
         target_user.last_name = user_updates.last_name.strip()
         target_user.password = hash_password(user_updates.password)
-        
-        # Update the account_updated timestamp
         target_user.account_updated = datetime.now(timezone.utc)
         
+        # Track DB query - update user
+        start_time = time.time()
         db.add(target_user)
         await db.commit()
+        statsd.timing("db.user.update.duration", (time.time() - start_time) * 1000)
         
         logger.info(f"Updated user: {target_user.username}")
         
@@ -215,7 +216,8 @@ async def update_user(
         raise
     except Exception as e:
         await db.rollback()
-        logger.error(f"Error updating user {userId}: {e}")
+        statsd.incr("db.user.update.error")
+        logger.error(f"Error updating user {userId}: {str(e)}", exc_info=True)
         handle_database_error(e)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

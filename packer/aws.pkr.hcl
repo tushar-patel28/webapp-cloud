@@ -82,6 +82,12 @@ build {
     destination = "/tmp/csye6225-webapp.service"
   }
 
+  # Upload CloudWatch configuration
+  provisioner "file" {
+    source      = "./packer/cloudwatch-config.json"
+    destination = "/tmp/cloudwatch-config.json"
+  }
+
   # Upload and execute setup script
   provisioner "shell" {
     script = "./packer/setup_app.sh"
@@ -95,6 +101,7 @@ build {
       "test -d /opt/csye6225 && echo 'Application directory exists'",
       "test -f /etc/systemd/system/csye6225-webapp.service && echo 'Systemd service exists'",
       "id csye6225 && echo 'User csye6225 exists'",
+      "test -f /opt/aws/amazon-cloudwatch-agent/etc/cloudwatch-config.json && echo 'CloudWatch config exists'",
       "echo 'Verification complete'"
     ]
   }

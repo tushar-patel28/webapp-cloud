@@ -46,6 +46,8 @@ jobs:
           echo "DB_NAME=${{ secrets.TEST_DB_NAME }}" >> $GITHUB_ENV
           echo "DB_USER=${{ secrets.TEST_DB_USER }}" >> $GITHUB_ENV
           echo "DB_PASSWORD=${{ secrets.TEST_DB_PASSWORD }}" >> $GITHUB_ENV
+          echo "S3_BUCKET_NAME=test-bucket-ci" >> $GITHUB_ENV
+          echo "AWS_REGION=us-east-1" >> $GITHUB_ENV
 
       - name: Wait for PostgreSQL
         run: |
@@ -64,6 +66,8 @@ jobs:
           DB_NAME: ${{ secrets.TEST_DB_NAME }}
           DB_USER: ${{ secrets.TEST_DB_USER }}
           DB_PASSWORD: ${{ secrets.TEST_DB_PASSWORD }}
+          S3_BUCKET_NAME: test-bucket-ci
+          AWS_REGION: us-east-1
 
       - name: Run tests
         run: |
@@ -74,6 +78,8 @@ jobs:
           DB_NAME: ${{ secrets.TEST_DB_NAME }}
           DB_USER: ${{ secrets.TEST_DB_USER }}
           DB_PASSWORD: ${{ secrets.TEST_DB_PASSWORD }}
+          S3_BUCKET_NAME: test-bucket-ci
+          AWS_REGION: us-east-1
 
       - name: Upload test results
         if: always()

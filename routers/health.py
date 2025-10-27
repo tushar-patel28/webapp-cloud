@@ -1,4 +1,5 @@
 import logging
+import time
 from fastapi import APIRouter, Request
 from fastapi.responses import Response
 from sqlalchemy import insert
@@ -15,32 +16,43 @@ CACHE_HEADERS = {
     "X-Content-Type-Options": "nosniff",
 }
 
-# GET /healthz — empty body responses only
 @router.get("/healthz")
 async def health_check(request: Request) -> Response:
-    # 400 if GET has any payload
-    body = await request.body()
-    if body:
-        return Response(status_code=400, headers=CACHE_HEADERS)
+    """Health check endpoint with database connectivity test."""
+    # Get StatsD client from app state
+    statsd = request.app.state.statsd
     
-    if request.query_params:
+    # 400 if GET has any payload or query params
+    body = await request.body()
+    if body or request.query_params:
+        logger.warning("Health check called with payload or query params")
         return Response(status_code=400, headers=CACHE_HEADERS)
     
     try:
+        # Track DB query time
+        start_time = time.time()
+        
         async with SessionLocal() as session:
             await session.execute(insert(HealthCheck).values({}))
             await session.commit()
-        return Response(status_code=200, headers=CACHE_HEADERS)  
+        
+        # Record DB query duration
+        duration_ms = (time.time() - start_time) * 1000
+        statsd.timing("db.healthcheck.duration", duration_ms)
+        
+        logger.info(f"Health check passed - DB query: {duration_ms:.2f}ms")
+        return Response(status_code=200, headers=CACHE_HEADERS)
      
     except Exception as e:
-        logger.error(f"/healthz insert failed: {e}")
+        statsd.incr("db.healthcheck.error")
+        logger.error(f"Health check failed - DB error: {str(e)}", exc_info=True)
         return Response(status_code=503, headers=CACHE_HEADERS)
 
-# Explicit 405 for non-GET with Allow header
 @router.post("/healthz")
 @router.put("/healthz")
 @router.patch("/healthz")
 @router.delete("/healthz")
 @router.options("/healthz")
 async def health_check_not_allowed():
+    """Explicit 405 for non-GET methods."""
     return Response(status_code=405, headers={**CACHE_HEADERS, "Allow": "GET"})

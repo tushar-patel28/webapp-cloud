@@ -1,13 +1,11 @@
 import logging
+import time
 from datetime import datetime, timezone
-from typing import Optional
-from fastapi import APIRouter, HTTPException, Depends, status, Path
+from fastapi import APIRouter, HTTPException, Depends, status, Path, Request
 from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-import boto3
-from botocore.exceptions import ClientError
 
 from database import SessionLocal, settings
 from models import Product, User, Image
@@ -20,15 +18,12 @@ from schemas.product import (
 )
 from auth import get_current_user
 from core.exceptions import handle_database_error
+from middleware.s3_metrics import S3ClientWithMetrics
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/v1/product", tags=["products"])
 
-# Initialize S3 client
-s3_client = boto3.client('s3', region_name=settings.aws_region)
-
-# Dependency to get database session
 async def get_db():
     async with SessionLocal() as session:
         try:
@@ -36,31 +31,27 @@ async def get_db():
         finally:
             await session.close()
 
-async def delete_s3_images_for_product(product_id: int, db: AsyncSession) -> None:
+async def delete_s3_images_for_product(product_id: int, db: AsyncSession, s3_client: S3ClientWithMetrics) -> None:
     """Delete all S3 images associated with a product."""
     try:
-        # Get all images for the product
+        start_time = time.time()
         images = await db.execute(
             select(Image).where(Image.product_id == product_id)
         )
         images = images.scalars().all()
         
-        # Delete each image from S3
         for image in images:
             try:
-                # Extract bucket and key from S3 path
+                # Extract key from S3 path
                 s3_path_parts = image.s3_bucket_path.replace("s3://", "").split("/", 1)
                 if len(s3_path_parts) == 2:
-                    bucket_name, s3_key = s3_path_parts
-                    s3_client.delete_object(Bucket=bucket_name, Key=s3_key)
-                    logger.info(f"Deleted S3 image: {image.s3_bucket_path}")
+                    _, s3_key = s3_path_parts
+                    s3_client.delete_file(s3_key)
             except Exception as e:
-                logger.error(f"Error deleting S3 image {image.s3_bucket_path}: {e}")
-                # Continue deleting other images even if one fails
+                logger.error(f"Error deleting S3 image {image.s3_bucket_path}: {str(e)}")
                 
     except Exception as e:
-        logger.error(f"Error retrieving images for product {product_id}: {e}")
-        # Don't raise - allow product deletion to continue
+        logger.error(f"Error retrieving images for product {product_id}: {str(e)}")
 
 @router.post("",
     response_model=ProductCreateResponse,
@@ -72,22 +63,29 @@ async def delete_s3_images_for_product(product_id: int, db: AsyncSession) -> Non
     })
 async def create_product(
     product_data: ProductCreateRequest,
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
     """Create a new product. Requires authentication."""
+    statsd = request.app.state.statsd
+    
     try:
-        # Check if SKU already exists
+        # Track DB query - check existing product
+        start_time = time.time()
         existing_product = await db.execute(
             select(Product).where(Product.sku == product_data.sku.strip())
         )
+        statsd.timing("db.product.select.duration", (time.time() - start_time) * 1000)
+        
         if existing_product.scalar_one_or_none():
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Product with SKU '{product_data.sku.strip()}' already exists"
             )
         
-        # Create new product
+        # Track DB query - insert product
+        start_time = time.time()
         new_product = Product(
             name=product_data.name.strip(),
             description=product_data.description.strip(),
@@ -100,8 +98,9 @@ async def create_product(
         db.add(new_product)
         await db.commit()
         await db.refresh(new_product)
+        statsd.timing("db.product.insert.duration", (time.time() - start_time) * 1000)
         
-        logger.info(f"Created new product: {new_product.sku} by user {current_user.id}")
+        logger.info(f"Created product: {new_product.sku} by user {current_user.id}")
         
         return ProductCreateResponse(
             id=new_product.id,
@@ -117,8 +116,9 @@ async def create_product(
         
     except IntegrityError as e:
         await db.rollback()
+        statsd.incr("db.product.insert.error")
         error_msg = str(e.orig) if hasattr(e, 'orig') else str(e)
-        if "sku" in error_msg.lower() or "unique" in error_msg.lower():
+        if "sku" in error_msg.lower():
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Product with SKU '{product_data.sku.strip()}' already exists"
@@ -132,7 +132,8 @@ async def create_product(
         raise
     except Exception as e:
         await db.rollback()
-        logger.error(f"Error creating product: {e}")
+        statsd.incr("db.product.error")
+        logger.error(f"Error creating product: {str(e)}", exc_info=True)
         handle_database_error(e)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -149,13 +150,17 @@ async def create_product(
     })
 async def get_product(
     productId: int = Path(..., description="Product ID"),
+    request: Request = None,
     db: AsyncSession = Depends(get_db)
 ):
     """Get product information by product ID. Public endpoint - no authentication required."""
+    statsd = request.app.state.statsd
+    
     try:
-        # Find product by ID
+        start_time = time.time()
         product = await db.execute(select(Product).where(Product.id == productId))
         product = product.scalar_one_or_none()
+        statsd.timing("db.product.select.duration", (time.time() - start_time) * 1000)
         
         if not product:
             raise HTTPException(
@@ -177,7 +182,8 @@ async def get_product(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Error getting product {productId}: {e}")
+        statsd.incr("db.product.error")
+        logger.error(f"Error getting product {productId}: {str(e)}", exc_info=True)
         handle_database_error(e)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -196,14 +202,18 @@ async def get_product(
 async def update_product_put(
     productId: int = Path(..., description="Product ID"),
     product_updates: ProductUpdateRequest = ...,
+    request: Request = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
     """Update product information using PUT (complete replacement - all fields required)."""
+    statsd = request.app.state.statsd
+    
     try:
-        # Find product by ID
+        start_time = time.time()
         product = await db.execute(select(Product).where(Product.id == productId))
         product = product.scalar_one_or_none()
+        statsd.timing("db.product.select.duration", (time.time() - start_time) * 1000)
         
         if not product:
             raise HTTPException(
@@ -211,28 +221,25 @@ async def update_product_put(
                 detail=f"Product with ID {productId} not found"
             )
         
-        # Check if current user is the owner
         if product.owner_user_id != current_user.id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="You can only update products that you own"
             )
         
-        # Check if SKU already exists for a different product
         if product_updates.sku.strip() != product.sku:
-            existing_product = await db.execute(
+            existing = await db.execute(
                 select(Product).where(
                     Product.sku == product_updates.sku.strip(),
                     Product.id != productId
                 )
             )
-            if existing_product.scalar_one_or_none():
+            if existing.scalar_one_or_none():
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail=f"Product with SKU '{product_updates.sku.strip()}' already exists"
                 )
         
-        # Update all fields (complete replacement)
         product.name = product_updates.name.strip()
         product.description = product_updates.description.strip()
         product.sku = product_updates.sku.strip()
@@ -240,11 +247,12 @@ async def update_product_put(
         product.quantity = product_updates.quantity
         product.date_last_updated = datetime.now(timezone.utc)
         
+        start_time = time.time()
         db.add(product)
         await db.commit()
+        statsd.timing("db.product.update.duration", (time.time() - start_time) * 1000)
         
         logger.info(f"Updated product {productId} by user {current_user.id}")
-        
         return Response(status_code=status.HTTP_204_NO_CONTENT)
         
     except HTTPException:
@@ -252,7 +260,8 @@ async def update_product_put(
         raise
     except Exception as e:
         await db.rollback()
-        logger.error(f"Error updating product {productId}: {e}")
+        statsd.incr("db.product.update.error")
+        logger.error(f"Error updating product {productId}: {str(e)}", exc_info=True)
         handle_database_error(e)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -271,14 +280,18 @@ async def update_product_put(
 async def update_product_patch(
     productId: int = Path(..., description="Product ID"),
     product_updates: ProductPatchRequest = ...,
+    request: Request = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
     """Update product information using PATCH (partial update - only provided fields updated)."""
+    statsd = request.app.state.statsd
+    
     try:
-        # Find product by ID
+        start_time = time.time()
         product = await db.execute(select(Product).where(Product.id == productId))
         product = product.scalar_one_or_none()
+        statsd.timing("db.product.select.duration", (time.time() - start_time) * 1000)
         
         if not product:
             raise HTTPException(
@@ -286,65 +299,56 @@ async def update_product_patch(
                 detail=f"Product with ID {productId} not found"
             )
         
-        # Check if current user is the owner
         if product.owner_user_id != current_user.id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="You can only update products that you own"
             )
         
-        # Track if any field was actually updated
         updated = False
         
-        # Update only provided fields (partial update)
         if product_updates.name is not None:
             product.name = product_updates.name.strip()
             updated = True
-            
         if product_updates.description is not None:
             product.description = product_updates.description.strip()
             updated = True
-            
         if product_updates.sku is not None:
-            # Check if SKU already exists for a different product
             if product_updates.sku.strip() != product.sku:
-                existing_product = await db.execute(
+                existing = await db.execute(
                     select(Product).where(
                         Product.sku == product_updates.sku.strip(),
                         Product.id != productId
                     )
                 )
-                if existing_product.scalar_one_or_none():
+                if existing.scalar_one_or_none():
                     raise HTTPException(
                         status_code=status.HTTP_400_BAD_REQUEST,
                         detail=f"Product with SKU '{product_updates.sku.strip()}' already exists"
                     )
             product.sku = product_updates.sku.strip()
             updated = True
-            
         if product_updates.manufacturer is not None:
             product.manufacturer = product_updates.manufacturer.strip()
             updated = True
-            
         if product_updates.quantity is not None:
             product.quantity = product_updates.quantity
             updated = True
         
-        # Return 400 if no fields were provided to update
         if not updated:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="At least one field must be provided for update"
             )
         
-        # Update timestamp
         product.date_last_updated = datetime.now(timezone.utc)
         
+        start_time = time.time()
         db.add(product)
         await db.commit()
+        statsd.timing("db.product.update.duration", (time.time() - start_time) * 1000)
         
         logger.info(f"Patched product {productId} by user {current_user.id}")
-        
         return Response(status_code=status.HTTP_204_NO_CONTENT)
         
     except HTTPException:
@@ -352,7 +356,8 @@ async def update_product_patch(
         raise
     except Exception as e:
         await db.rollback()
-        logger.error(f"Error patching product {productId}: {e}")
+        statsd.incr("db.product.update.error")
+        logger.error(f"Error patching product {productId}: {str(e)}", exc_info=True)
         handle_database_error(e)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -370,14 +375,18 @@ async def update_product_patch(
     })
 async def delete_product(
     productId: int = Path(..., description="Product ID"),
+    request: Request = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
     """Delete a product. Only the product owner can delete."""
+    statsd = request.app.state.statsd
+    
     try:
-        # Find product by ID
+        start_time = time.time()
         product = await db.execute(select(Product).where(Product.id == productId))
         product = product.scalar_one_or_none()
+        statsd.timing("db.product.select.duration", (time.time() - start_time) * 1000)
         
         if not product:
             raise HTTPException(
@@ -385,22 +394,23 @@ async def delete_product(
                 detail=f"Product with ID {productId} not found"
             )
         
-        # Check if current user is the owner
         if product.owner_user_id != current_user.id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="You can only delete products that you own"
             )
         
-        # Delete all S3 images for this product BEFORE deleting from database
-        await delete_s3_images_for_product(productId, db)
+        # Delete S3 images
+        s3_client = S3ClientWithMetrics(statsd, settings.s3_bucket_name, settings.aws_region)
+        await delete_s3_images_for_product(productId, db, s3_client)
         
-        # Delete product (cascade will delete image records from DB)
+        # Delete product from DB
+        start_time = time.time()
         await db.delete(product)
         await db.commit()
+        statsd.timing("db.product.delete.duration", (time.time() - start_time) * 1000)
         
         logger.info(f"Deleted product {productId} and all associated images by user {current_user.id}")
-        
         return Response(status_code=status.HTTP_204_NO_CONTENT)
         
     except HTTPException:
@@ -408,7 +418,8 @@ async def delete_product(
         raise
     except Exception as e:
         await db.rollback()
-        logger.error(f"Error deleting product {productId}: {e}")
+        statsd.incr("db.product.delete.error")
+        logger.error(f"Error deleting product {productId}: {str(e)}", exc_info=True)
         handle_database_error(e)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

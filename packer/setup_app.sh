@@ -13,6 +13,17 @@ sudo apt-get install -y unzip
 echo "Installing Python..."
 sudo apt-get install -y python3 python3-pip python3-venv
 
+echo "Installing CloudWatch Agent..."
+wget https://amazoncloudwatch-agent.s3.amazonaws.com/ubuntu/amd64/latest/amazon-cloudwatch-agent.deb
+sudo dpkg -i amazon-cloudwatch-agent.deb
+rm amazon-cloudwatch-agent.deb
+
+echo "Creating CloudWatch Agent configuration directory..."
+sudo mkdir -p /opt/aws/amazon-cloudwatch-agent/etc/
+
+echo "Copying CloudWatch Agent configuration..."
+sudo cp /tmp/cloudwatch-config.json /opt/aws/amazon-cloudwatch-agent/etc/cloudwatch-config.json
+
 echo "Creating csye6225 user and group..."
 sudo groupadd -f csye6225
 sudo useradd -r -g csye6225 -s /usr/sbin/nologin csye6225 || true
@@ -21,6 +32,11 @@ echo "Creating application directory..."
 sudo mkdir -p /opt/csye6225
 sudo chown csye6225:csye6225 /opt/csye6225
 sudo chmod 755 /opt/csye6225
+
+echo "Creating log directory..."
+sudo mkdir -p /var/log/csye6225
+sudo chown csye6225:csye6225 /var/log/csye6225
+sudo chmod 755 /var/log/csye6225
 
 echo "Setting up application files..."
 cd /tmp
@@ -44,16 +60,21 @@ sudo cp /tmp/csye6225-webapp.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable csye6225-webapp.service
 
+echo "Enabling CloudWatch Agent service..."
+sudo systemctl enable amazon-cloudwatch-agent.service
+
 echo "Removing git..."
 sudo apt-get remove -y git
 
 echo "Verifying setup..."
 echo "User: $(id csye6225)"
 echo "App dir: $(ls -ld /opt/csye6225)"
+echo "Log dir: $(ls -ld /var/log/csye6225)"
 echo "SystemD: $(systemctl is-enabled csye6225-webapp.service)"
+echo "CloudWatch: $(systemctl is-enabled amazon-cloudwatch-agent.service)"
 
 echo "Cleaning up..."
 sudo apt-get clean
-sudo rm -rf /tmp/webapp.zip /tmp/csye6225-webapp.service
+sudo rm -rf /tmp/webapp.zip /tmp/csye6225-webapp.service /tmp/cloudwatch-config.json
 
 echo "=== Application setup complete ==="
