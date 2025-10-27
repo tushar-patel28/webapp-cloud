@@ -20,10 +20,6 @@ from middleware.metrics import MetricsMiddleware
 # Configure logging
 def setup_logging():
     """Configure logging to both file and console."""
-    # Create log directory if it doesn't exist
-    log_dir = Path("/var/log/csye6225")
-    log_dir.mkdir(parents=True, exist_ok=True)
-    
     # Set up root logger
     logger = logging.getLogger()
     logger.setLevel(logging.INFO)
@@ -37,32 +33,48 @@ def setup_logging():
         datefmt='%Y-%m-%d %H:%M:%S'
     )
     
-    # Console handler
+    # Console handler (always works)
     console_handler = logging.StreamHandler(sys.stdout)
     console_handler.setLevel(logging.INFO)
     console_handler.setFormatter(formatter)
     logger.addHandler(console_handler)
     
-    # File handler - logs will be picked up by CloudWatch
+    # File handler - only in production (CloudWatch picks it up)
     try:
-        file_handler = logging.FileHandler(
-            log_dir / "webapp.log",
-            mode='a',
-            encoding='utf-8'
-        )
-        file_handler.setLevel(logging.INFO)
-        file_handler.setFormatter(formatter)
-        logger.addHandler(file_handler)
-        logger.info(f"Logging to file: {log_dir / 'webapp.log'}")
+        log_dir = Path("/var/log/csye6225")
+        if log_dir.exists() or log_dir.parent.exists():
+            log_dir.mkdir(parents=True, exist_ok=True)
+            file_handler = logging.FileHandler(
+                log_dir / "webapp.log",
+                mode='a',
+                encoding='utf-8'
+            )
+            file_handler.setLevel(logging.INFO)
+            file_handler.setFormatter(formatter)
+            logger.addHandler(file_handler)
+            logger.info(f"File logging enabled: {log_dir / 'webapp.log'}")
     except Exception as e:
-        logger.warning(f"Could not set up file logging: {e}")
+        # Log directory doesn't exist (CI environment) - console only
+        logger.info(f"File logging unavailable (console only): {e}")
     
     return logger
 
 logger = setup_logging()
 
 # Initialize StatsD client for CloudWatch metrics
-statsd_client = StatsClient(host='localhost', port=8125, prefix='webapp')
+# In CI/local: StatsD server may not exist, but client won't fail until metrics are sent
+# We'll catch those errors gracefully in middleware
+try:
+    statsd_client = StatsClient(host='localhost', port=8125, prefix='webapp')
+    logger.info("StatsD client initialized")
+except Exception as e:
+    logger.warning(f"StatsD client initialization failed (metrics disabled): {e}")
+    # Create a dummy client that does nothing
+    class DummyStatsClient:
+        def incr(self, *args, **kwargs): pass
+        def timing(self, *args, **kwargs): pass
+        def gauge(self, *args, **kwargs): pass
+    statsd_client = DummyStatsClient()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -155,5 +167,5 @@ if __name__ == "__main__":
         "main:app",
         host=settings.host,
         port=settings.port,
-        log_config=None 
+        log_config=None  # Disable uvicorn's default logging config
     )
