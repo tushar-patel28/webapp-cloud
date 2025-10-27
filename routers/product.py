@@ -55,14 +55,19 @@ async def delete_s3_images_for_product(product_id: int, db: AsyncSession, s3_cli
 
 @router.post("",
     response_model=ProductCreateResponse,
-    status_code=status.HTTP_201_CREATED)
+    status_code=status.HTTP_201_CREATED,
+    responses={
+        201: {"description": "Product created"},
+        400: {"description": "Bad Request"},
+        401: {"description": "Unauthorized"}
+    })
 async def create_product(
     product_data: ProductCreateRequest,
     request: Request,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """Create a new product."""
+    """Create a new product. Requires authentication."""
     statsd = request.app.state.statsd
     
     try:
@@ -120,7 +125,7 @@ async def create_product(
             )
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Product creation failed"
+            detail="Product creation failed due to data constraint violation"
         )
     except HTTPException:
         await db.rollback()
@@ -132,17 +137,23 @@ async def create_product(
         handle_database_error(e)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Product creation failed"
+            detail="Product creation failed due to server error"
         )
 
 @router.get("/{productId}",
-    response_model=ProductResponse)
+    response_model=ProductResponse,
+    responses={
+        200: {"description": "OK"},
+        401: {"description": "Unauthorized"},
+        403: {"description": "Forbidden"},
+        404: {"description": "Not Found"}
+    })
 async def get_product(
     productId: int = Path(..., description="Product ID"),
     request: Request = None,
     db: AsyncSession = Depends(get_db)
 ):
-    """Get product information by ID."""
+    """Get product information by product ID. Public endpoint - no authentication required."""
     statsd = request.app.state.statsd
     
     try:
@@ -176,19 +187,26 @@ async def get_product(
         handle_database_error(e)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Failed to retrieve product"
+            detail="Failed to retrieve product information"
         )
 
 @router.put("/{productId}",
-    status_code=status.HTTP_204_NO_CONTENT)
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={
+        204: {"description": "No Content"},
+        400: {"description": "Bad Request"},
+        401: {"description": "Unauthorized"},
+        403: {"description": "Forbidden"},
+        404: {"description": "Not Found"}
+    })
 async def update_product_put(
-    productId: int = Path(...),
+    productId: int = Path(..., description="Product ID"),
     product_updates: ProductUpdateRequest = ...,
     request: Request = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """Update product using PUT (complete replacement)."""
+    """Update product information using PUT (complete replacement - all fields required)."""
     statsd = request.app.state.statsd
     
     try:
@@ -198,10 +216,16 @@ async def update_product_put(
         statsd.timing("db.product.select.duration", (time.time() - start_time) * 1000)
         
         if not product:
-            raise HTTPException(status_code=404, detail="Product not found")
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Product with ID {productId} not found"
+            )
         
         if product.owner_user_id != current_user.id:
-            raise HTTPException(status_code=403, detail="Forbidden")
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You can only update products that you own"
+            )
         
         if product_updates.sku.strip() != product.sku:
             existing = await db.execute(
@@ -211,7 +235,10 @@ async def update_product_put(
                 )
             )
             if existing.scalar_one_or_none():
-                raise HTTPException(status_code=400, detail="SKU already exists")
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Product with SKU '{product_updates.sku.strip()}' already exists"
+                )
         
         product.name = product_updates.name.strip()
         product.description = product_updates.description.strip()
@@ -225,8 +252,8 @@ async def update_product_put(
         await db.commit()
         statsd.timing("db.product.update.duration", (time.time() - start_time) * 1000)
         
-        logger.info(f"Updated product {productId}")
-        return Response(status_code=204)
+        logger.info(f"Updated product {productId} by user {current_user.id}")
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
         
     except HTTPException:
         await db.rollback()
@@ -236,18 +263,28 @@ async def update_product_put(
         statsd.incr("db.product.update.error")
         logger.error(f"Error updating product {productId}: {str(e)}", exc_info=True)
         handle_database_error(e)
-        raise HTTPException(status_code=400, detail="Update failed")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Product update failed due to server error"
+        )
 
 @router.patch("/{productId}",
-    status_code=status.HTTP_204_NO_CONTENT)
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={
+        204: {"description": "No Content"},
+        400: {"description": "Bad Request"},
+        401: {"description": "Unauthorized"},
+        403: {"description": "Forbidden"},
+        404: {"description": "Not Found"}
+    })
 async def update_product_patch(
-    productId: int = Path(...),
+    productId: int = Path(..., description="Product ID"),
     product_updates: ProductPatchRequest = ...,
     request: Request = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """Update product using PATCH (partial update)."""
+    """Update product information using PATCH (partial update - only provided fields updated)."""
     statsd = request.app.state.statsd
     
     try:
@@ -257,10 +294,16 @@ async def update_product_patch(
         statsd.timing("db.product.select.duration", (time.time() - start_time) * 1000)
         
         if not product:
-            raise HTTPException(status_code=404, detail="Product not found")
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Product with ID {productId} not found"
+            )
         
         if product.owner_user_id != current_user.id:
-            raise HTTPException(status_code=403, detail="Forbidden")
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You can only update products that you own"
+            )
         
         updated = False
         
@@ -279,7 +322,10 @@ async def update_product_patch(
                     )
                 )
                 if existing.scalar_one_or_none():
-                    raise HTTPException(status_code=400, detail="SKU exists")
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=f"Product with SKU '{product_updates.sku.strip()}' already exists"
+                    )
             product.sku = product_updates.sku.strip()
             updated = True
         if product_updates.manufacturer is not None:
@@ -290,7 +336,10 @@ async def update_product_patch(
             updated = True
         
         if not updated:
-            raise HTTPException(status_code=400, detail="No fields to update")
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="At least one field must be provided for update"
+            )
         
         product.date_last_updated = datetime.now(timezone.utc)
         
@@ -299,8 +348,8 @@ async def update_product_patch(
         await db.commit()
         statsd.timing("db.product.update.duration", (time.time() - start_time) * 1000)
         
-        logger.info(f"Patched product {productId}")
-        return Response(status_code=204)
+        logger.info(f"Patched product {productId} by user {current_user.id}")
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
         
     except HTTPException:
         await db.rollback()
@@ -310,17 +359,27 @@ async def update_product_patch(
         statsd.incr("db.product.update.error")
         logger.error(f"Error patching product {productId}: {str(e)}", exc_info=True)
         handle_database_error(e)
-        raise HTTPException(status_code=400, detail="Patch failed")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Product update failed due to server error"
+        )
 
 @router.delete("/{productId}",
-    status_code=status.HTTP_204_NO_CONTENT)
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={
+        204: {"description": "No Content"},
+        400: {"description": "Bad Request"},
+        401: {"description": "Unauthorized"},
+        403: {"description": "Forbidden"},
+        404: {"description": "Not Found"}
+    })
 async def delete_product(
-    productId: int = Path(...),
+    productId: int = Path(..., description="Product ID"),
     request: Request = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """Delete a product and all associated images."""
+    """Delete a product. Only the product owner can delete."""
     statsd = request.app.state.statsd
     
     try:
@@ -330,10 +389,16 @@ async def delete_product(
         statsd.timing("db.product.select.duration", (time.time() - start_time) * 1000)
         
         if not product:
-            raise HTTPException(status_code=404, detail="Product not found")
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Product with ID {productId} not found"
+            )
         
         if product.owner_user_id != current_user.id:
-            raise HTTPException(status_code=403, detail="Forbidden")
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You can only delete products that you own"
+            )
         
         # Delete S3 images
         s3_client = S3ClientWithMetrics(statsd, settings.s3_bucket_name, settings.aws_region)
@@ -345,8 +410,8 @@ async def delete_product(
         await db.commit()
         statsd.timing("db.product.delete.duration", (time.time() - start_time) * 1000)
         
-        logger.info(f"Deleted product {productId} and images")
-        return Response(status_code=204)
+        logger.info(f"Deleted product {productId} and all associated images by user {current_user.id}")
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
         
     except HTTPException:
         await db.rollback()
@@ -356,4 +421,7 @@ async def delete_product(
         statsd.incr("db.product.delete.error")
         logger.error(f"Error deleting product {productId}: {str(e)}", exc_info=True)
         handle_database_error(e)
-        raise HTTPException(status_code=400, detail="Delete failed")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Product deletion failed due to server error"
+        )

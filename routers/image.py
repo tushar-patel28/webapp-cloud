@@ -35,27 +35,34 @@ def validate_image_file(file: UploadFile) -> None:
     if file.content_type not in ALLOWED_MIME_TYPES:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Invalid file type. Only {', '.join(ALLOWED_MIME_TYPES)} allowed"
+            detail=f"Invalid file type. Only {', '.join(ALLOWED_MIME_TYPES)} are allowed"
         )
     
     file_ext = os.path.splitext(file.filename)[1].lower()
     if file_ext not in ALLOWED_EXTENSIONS:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Invalid extension. Only {', '.join(ALLOWED_EXTENSIONS)} allowed"
+            detail=f"Invalid file extension. Only {', '.join(ALLOWED_EXTENSIONS)} are allowed"
         )
 
 @router.post("/{product_id}/image",
     response_model=ImageResponse,
-    status_code=status.HTTP_201_CREATED)
+    status_code=status.HTTP_201_CREATED,
+    responses={
+        201: {"description": "Image uploaded successfully"},
+        400: {"description": "Bad Request"},
+        401: {"description": "Unauthorized"},
+        403: {"description": "Forbidden"},
+        404: {"description": "Product not found"}
+    })
 async def upload_product_image(
-    product_id: int = Path(...),
-    file: UploadFile = File(...),
+    product_id: int = Path(..., description="Product ID"),
+    file: UploadFile = File(..., description="Image file to upload"),
     request: Request = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """Upload image for a product."""
+    """Upload an image for a product. Only product owner can upload."""
     statsd = request.app.state.statsd
     s3_client = S3ClientWithMetrics(statsd, settings.s3_bucket_name, settings.aws_region)
     
@@ -69,17 +76,23 @@ async def upload_product_image(
         statsd.timing("db.product.select.duration", (time.time() - start_time) * 1000)
         
         if not product:
-            raise HTTPException(status_code=404, detail="Product not found")
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Product with ID {product_id} not found"
+            )
         
         if product.owner_user_id != current_user.id:
-            raise HTTPException(status_code=403, detail="Forbidden")
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You can only upload images for products that you own"
+            )
         
         # Read and validate file content
         file_content = await file.read()
         if len(file_content) > MAX_FILE_SIZE:
             raise HTTPException(
-                status_code=400,
-                detail=f"File exceeds {MAX_FILE_SIZE / (1024*1024):.1f} MB"
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"File size exceeds maximum allowed size of {MAX_FILE_SIZE / (1024*1024):.1f} MB"
             )
         
         # Create image record
@@ -122,7 +135,7 @@ async def upload_product_image(
             await db.commit()
             await db.refresh(new_image)
             
-            logger.info(f"Uploaded image {new_image.image_id} for product {product_id}")
+            logger.info(f"Uploaded image {new_image.image_id} for product {product_id} by user {current_user.id}")
             
             return ImageResponse(
                 image_id=new_image.image_id,
@@ -137,7 +150,10 @@ async def upload_product_image(
             await db.rollback()
             statsd.incr("s3.upload.error")
             logger.error(f"S3 upload failed: {str(e)}", exc_info=True)
-            raise HTTPException(status_code=503, detail="Failed to upload to storage")
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Failed to upload image to storage"
+            )
         
     except HTTPException:
         await db.rollback()
@@ -145,18 +161,27 @@ async def upload_product_image(
     except Exception as e:
         await db.rollback()
         statsd.incr("db.image.error")
-        logger.error(f"Error uploading image: {str(e)}", exc_info=True)
+        logger.error(f"Error uploading image for product {product_id}: {str(e)}", exc_info=True)
         handle_database_error(e)
-        raise HTTPException(status_code=400, detail="Upload failed")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Image upload failed due to server error"
+        )
 
 @router.get("/{product_id}/image",
-    response_model=List[ImageResponse])
+    response_model=List[ImageResponse],
+    responses={
+        200: {"description": "OK"},
+        401: {"description": "Unauthorized"},
+        403: {"description": "Forbidden"},
+        404: {"description": "Product not found"}
+    })
 async def get_all_product_images(
-    product_id: int = Path(...),
+    product_id: int = Path(..., description="Product ID"),
     request: Request = None,
     db: AsyncSession = Depends(get_db)
 ):
-    """Get all images for a product."""
+    """Get all images for a product. Public endpoint - no authentication required."""
     statsd = request.app.state.statsd
     
     try:
@@ -166,7 +191,10 @@ async def get_all_product_images(
         statsd.timing("db.product.select.duration", (time.time() - start_time) * 1000)
         
         if not product:
-            raise HTTPException(status_code=404, detail="Product not found")
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Product with ID {product_id} not found"
+            )
         
         start_time = time.time()
         images = await db.execute(
@@ -192,19 +220,28 @@ async def get_all_product_images(
         raise
     except Exception as e:
         statsd.incr("db.image.error")
-        logger.error(f"Error getting images: {str(e)}", exc_info=True)
+        logger.error(f"Error getting images for product {product_id}: {str(e)}", exc_info=True)
         handle_database_error(e)
-        raise HTTPException(status_code=400, detail="Failed to get images")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Failed to retrieve product images"
+        )
 
 @router.get("/{product_id}/image/{image_id}",
-    response_model=ImageResponse)
+    response_model=ImageResponse,
+    responses={
+        200: {"description": "OK"},
+        401: {"description": "Unauthorized"},
+        403: {"description": "Forbidden"},
+        404: {"description": "Image not found"}
+    })
 async def get_product_image(
-    product_id: int = Path(...),
-    image_id: int = Path(...),
+    product_id: int = Path(..., description="Product ID"),
+    image_id: int = Path(..., description="Image ID"),
     request: Request = None,
     db: AsyncSession = Depends(get_db)
 ):
-    """Get specific image details."""
+    """Get specific image details for a product. Public endpoint - no authentication required."""
     statsd = request.app.state.statsd
     
     try:
@@ -219,7 +256,10 @@ async def get_product_image(
         statsd.timing("db.image.select.duration", (time.time() - start_time) * 1000)
         
         if not image:
-            raise HTTPException(status_code=404, detail="Image not found")
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Image with ID {image_id} not found for product {product_id}"
+            )
         
         return ImageResponse(
             image_id=image.image_id,
@@ -233,20 +273,30 @@ async def get_product_image(
         raise
     except Exception as e:
         statsd.incr("db.image.error")
-        logger.error(f"Error getting image: {str(e)}", exc_info=True)
+        logger.error(f"Error getting image {image_id} for product {product_id}: {str(e)}", exc_info=True)
         handle_database_error(e)
-        raise HTTPException(status_code=400, detail="Failed to get image")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Failed to retrieve image information"
+        )
 
 @router.delete("/{product_id}/image/{image_id}",
-    status_code=status.HTTP_204_NO_CONTENT)
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={
+        204: {"description": "Image deleted successfully"},
+        400: {"description": "Bad Request"},
+        401: {"description": "Unauthorized"},
+        403: {"description": "Forbidden"},
+        404: {"description": "Image not found"}
+    })
 async def delete_product_image(
-    product_id: int = Path(...),
-    image_id: int = Path(...),
+    product_id: int = Path(..., description="Product ID"),
+    image_id: int = Path(..., description="Image ID"),
     request: Request = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """Delete an image."""
+    """Delete an image. Only product owner can delete."""
     statsd = request.app.state.statsd
     s3_client = S3ClientWithMetrics(statsd, settings.s3_bucket_name, settings.aws_region)
     
@@ -262,16 +312,25 @@ async def delete_product_image(
         statsd.timing("db.image.select.duration", (time.time() - start_time) * 1000)
         
         if not image:
-            raise HTTPException(status_code=404, detail="Image not found")
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Image with ID {image_id} not found for product {product_id}"
+            )
         
         product = await db.execute(select(Product).where(Product.id == product_id))
         product = product.scalar_one_or_none()
         
         if not product:
-            raise HTTPException(status_code=404, detail="Product not found")
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Product with ID {product_id} not found"
+            )
         
         if product.owner_user_id != current_user.id:
-            raise HTTPException(status_code=403, detail="Forbidden")
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You can only delete images for products that you own"
+            )
         
         # Extract S3 key and delete
         s3_path_parts = image.s3_bucket_path.replace("s3://", "").split("/", 1)
@@ -285,8 +344,8 @@ async def delete_product_image(
         await db.commit()
         statsd.timing("db.image.delete.duration", (time.time() - start_time) * 1000)
         
-        logger.info(f"Deleted image {image_id} for product {product_id}")
-        return Response(status_code=204)
+        logger.info(f"Deleted image {image_id} for product {product_id} by user {current_user.id}")
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
         
     except HTTPException:
         await db.rollback()
@@ -294,6 +353,9 @@ async def delete_product_image(
     except Exception as e:
         await db.rollback()
         statsd.incr("db.image.delete.error")
-        logger.error(f"Error deleting image: {str(e)}", exc_info=True)
+        logger.error(f"Error deleting image {image_id} for product {product_id}: {str(e)}", exc_info=True)
         handle_database_error(e)
-        raise HTTPException(status_code=400, detail="Delete failed")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Image deletion failed due to server error"
+        )
