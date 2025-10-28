@@ -90,7 +90,17 @@ jobs:
 
       - name: Create application artifact
         run: |
-          zip -r webapp.zip auth core models routers schemas main.py database.py requirements.txt setup_app.env
+          zip -r webapp.zip \
+            auth \
+            core \
+            models \
+            routers \
+            schemas \
+            middleware \
+            main.py \
+            database.py \
+            requirements.txt \
+            -x "*.pyc" "*__pycache__*" "*.env"
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
