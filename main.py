@@ -1,5 +1,7 @@
 import logging
 import sys
+import json
+from datetime import datetime
 from pathlib import Path
 from contextlib import asynccontextmanager
 import uvicorn
@@ -19,7 +21,34 @@ from middleware.metrics import MetricsMiddleware
 
 # Configure logging
 def setup_logging():
-    """Configure logging to both file and console."""
+    """Configure logging to both file and console with JSON formatting."""
+    
+    class JsonFormatter(logging.Formatter):
+        """Custom JSON formatter for structured logging."""
+        
+        def format(self, record):
+            log_data = {
+                "timestamp": datetime.utcnow().isoformat() + "Z",
+                "level": record.levelname,
+                "logger": record.name,
+                "message": record.getMessage(),
+            }
+            
+            # Add exception info if present
+            if record.exc_info:
+                log_data["exception"] = self.formatException(record.exc_info)
+            
+            # Add any extra fields passed via extra={}
+            for key, value in record.__dict__.items():
+                if key not in ['name', 'msg', 'args', 'created', 'filename', 'funcName',
+                              'levelname', 'levelno', 'lineno', 'module', 'msecs',
+                              'message', 'pathname', 'process', 'processName',
+                              'relativeCreated', 'thread', 'threadName', 'exc_info',
+                              'exc_text', 'stack_info']:
+                    log_data[key] = value
+            
+            return json.dumps(log_data)
+    
     # Set up root logger
     logger = logging.getLogger()
     logger.setLevel(logging.INFO)
@@ -27,16 +56,13 @@ def setup_logging():
     # Clear any existing handlers
     logger.handlers.clear()
     
-    # Formatter
-    formatter = logging.Formatter(
-        '%(asctime)s - %(name)s - %(levelname)s - %(message)s',
-        datefmt='%Y-%m-%d %H:%M:%S'
-    )
+    # JSON formatter
+    json_formatter = JsonFormatter()
     
     # Console handler (always works)
     console_handler = logging.StreamHandler(sys.stdout)
     console_handler.setLevel(logging.INFO)
-    console_handler.setFormatter(formatter)
+    console_handler.setFormatter(json_formatter)
     logger.addHandler(console_handler)
     
     # File handler - only in production (CloudWatch picks it up)
@@ -50,9 +76,9 @@ def setup_logging():
                 encoding='utf-8'
             )
             file_handler.setLevel(logging.INFO)
-            file_handler.setFormatter(formatter)
+            file_handler.setFormatter(json_formatter)
             logger.addHandler(file_handler)
-            logger.info(f"File logging enabled: {log_dir / 'webapp.log'}")
+            logger.info("File logging enabled", extra={"log_file": str(log_dir / "webapp.log")})
     except Exception as e:
         # Log directory doesn't exist (CI environment) - console only
         logger.info(f"File logging unavailable (console only): {e}")
