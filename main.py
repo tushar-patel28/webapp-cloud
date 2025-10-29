@@ -44,7 +44,7 @@ def setup_logging():
                               'levelname', 'levelno', 'lineno', 'module', 'msecs',
                               'message', 'pathname', 'process', 'processName',
                               'relativeCreated', 'thread', 'threadName', 'exc_info',
-                              'exc_text', 'stack_info']:
+                              'exc_text', 'stack_info', 'taskName']:
                     log_data[key] = value
             
             return json.dumps(log_data)
