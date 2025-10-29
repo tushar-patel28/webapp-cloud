@@ -10,11 +10,24 @@ logger = logging.getLogger(__name__)
 class MetricsMiddleware(BaseHTTPMiddleware):
     """Middleware to track API call counts and response times."""
     
+    # Paths to ignore in logs (noise from bots/browsers)
+    IGNORED_PATHS = {
+        '/',
+        '/favicon.ico',
+        '/robots.txt',
+        '/apple-touch-icon.png',
+        '/apple-touch-icon-precomposed.png',
+    }
+    
     def __init__(self, app, statsd_client: StatsClient):
         super().__init__(app)
         self.statsd = statsd_client
     
     async def dispatch(self, request: Request, call_next: Callable) -> Response:
+        # Skip logging for ignored paths
+        if request.url.path in self.IGNORED_PATHS:
+            return await call_next(request)
+        
         # Start timer
         start_time = time.time()
         
@@ -37,11 +50,15 @@ class MetricsMiddleware(BaseHTTPMiddleware):
             duration_ms = (time.time() - start_time) * 1000
             self.statsd.timing(f"{metric_name}.duration", duration_ms)
             
-            # Log request with status
+            # Log request with structured fields
             logger.info(
-                f"{method.upper()} {request.url.path} - "
-                f"Status: {response.status_code} - "
-                f"Duration: {duration_ms:.2f}ms"
+                "API request completed",
+                extra={
+                    "method": method.upper(),
+                    "path": request.url.path,
+                    "status_code": response.status_code,
+                    "duration_ms": round(duration_ms, 2)
+                }
             )
             
             return response
@@ -53,9 +70,13 @@ class MetricsMiddleware(BaseHTTPMiddleware):
             self.statsd.timing(f"{metric_name}.duration", duration_ms)
             
             logger.error(
-                f"{method.upper()} {request.url.path} - "
-                f"Error: {str(e)} - "
-                f"Duration: {duration_ms:.2f}ms",
+                "API request failed",
+                extra={
+                    "method": method.upper(),
+                    "path": request.url.path,
+                    "error": str(e),
+                    "duration_ms": round(duration_ms, 2)
+                },
                 exc_info=True
             )
             raise
