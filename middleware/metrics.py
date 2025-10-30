@@ -28,7 +28,6 @@ class MetricsMiddleware(BaseHTTPMiddleware):
         if request.url.path in self.IGNORED_PATHS:
             return await call_next(request)
         
-        # Start timer
         start_time = time.time()
         
         # Get endpoint path for metric naming
@@ -50,9 +49,26 @@ class MetricsMiddleware(BaseHTTPMiddleware):
             duration_ms = (time.time() - start_time) * 1000
             self.statsd.timing(f"{metric_name}.duration", duration_ms)
             
-            # Log request with structured fields
-            logger.info(
-                "API request completed",
+            message = getattr(request.state, 'log_message', None)
+            if not message:
+                if response.status_code >= 500:
+                    message = "API request failed - server error"
+                elif response.status_code >= 400:
+                    message = "API request failed - client error"
+                else:
+                    message = "API request completed"
+            
+            # Determine log level based on status code
+            if response.status_code >= 500:
+                log_level = "error"
+            elif response.status_code >= 400:
+                log_level = "warning"
+            else:
+                log_level = "info"
+            
+            # Log with appropriate level
+            getattr(logger, log_level)(
+                message,
                 extra={
                     "method": method.upper(),
                     "path": request.url.path,
@@ -69,12 +85,15 @@ class MetricsMiddleware(BaseHTTPMiddleware):
             self.statsd.incr(f"{metric_name}.error")
             self.statsd.timing(f"{metric_name}.duration", duration_ms)
             
+            message = getattr(request.state, 'log_message', f"API request failed - Unhandled exception: {str(e)}")
+            
             logger.error(
-                "API request failed",
+                message,
                 extra={
                     "method": method.upper(),
                     "path": request.url.path,
                     "error": str(e),
+                    "error_type": type(e).__name__,
                     "duration_ms": round(duration_ms, 2)
                 },
                 exc_info=True

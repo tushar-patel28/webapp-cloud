@@ -49,6 +49,7 @@ async def create_user(
         statsd.timing("db.user.select.duration", (time.time() - start_time) * 1000)
         
         if existing_user.scalar_one_or_none():
+            request.state.log_message = f"User creation failed - Email '{user_data.username}' already exists"
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"User with email address '{user_data.username}' already exists"
@@ -71,7 +72,7 @@ async def create_user(
         await db.refresh(new_user)
         statsd.timing("db.user.insert.duration", (time.time() - start_time) * 1000)
         
-        logger.info(f"Created new user: {new_user.username}")
+        request.state.log_message = f"User created successfully - Email: {new_user.username}"
         
         return UserCreateResponse(
             id=new_user.id,
@@ -87,10 +88,12 @@ async def create_user(
         statsd.incr("db.user.insert.error")
         error_msg = str(e.orig) if hasattr(e, 'orig') else str(e)
         if "username" in error_msg.lower() or "unique" in error_msg.lower():
+            request.state.log_message = f"User creation failed - Email constraint violation: {user_data.username}"
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"User with email address '{user_data.username}' already exists"
             )
+        request.state.log_message = f"User creation failed - Data constraint violation: {str(e)}"
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="User creation failed due to data constraint violation"
@@ -101,7 +104,7 @@ async def create_user(
     except Exception as e:
         await db.rollback()
         statsd.incr("db.user.error")
-        logger.error(f"Error creating user: {str(e)}", exc_info=True)
+        request.state.log_message = f"User creation failed - Server error: {str(e)}"
         handle_database_error(e)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -127,16 +130,20 @@ async def get_user(
         statsd.timing("db.user.select.duration", (time.time() - start_time) * 1000)
         
         if not user:
+            request.state.log_message = f"Get user failed - User {userId} not found"
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"User with ID {userId} not found"
             )
         
         if current_user.id != userId:
+            request.state.log_message = f"Get user forbidden - User {current_user.id} cannot access user {userId} information"
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="You can only access your own user information"
             )
+        
+        request.state.log_message = f"User {userId} information retrieved successfully"
         
         return UserResponse(
             id=user.id,
@@ -150,7 +157,7 @@ async def get_user(
         raise
     except Exception as e:
         statsd.incr("db.user.error")
-        logger.error(f"Error getting user {userId}: {str(e)}", exc_info=True)
+        request.state.log_message = f"Get user {userId} failed - Server error: {str(e)}"
         handle_database_error(e)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -177,12 +184,14 @@ async def update_user(
         statsd.timing("db.user.select.duration", (time.time() - start_time) * 1000)
         
         if not target_user:
+            request.state.log_message = f"User update failed - User {userId} not found"
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"User with ID {userId} not found"
             )
         
         if current_user.id != userId:
+            request.state.log_message = f"User update forbidden - User {current_user.id} cannot update user {userId}"
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="You can only update your own user information"
@@ -190,6 +199,7 @@ async def update_user(
         
         if user_updates.username is not None:
             if user_updates.username.lower().strip() != target_user.username:
+                request.state.log_message = f"User update failed - Username change not allowed"
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail="Username cannot be changed"
@@ -207,7 +217,7 @@ async def update_user(
         await db.commit()
         statsd.timing("db.user.update.duration", (time.time() - start_time) * 1000)
         
-        logger.info(f"Updated user: {target_user.username}")
+        request.state.log_message = f"User {userId} updated successfully - Email: {target_user.username}"
         
         return Response(status_code=status.HTTP_204_NO_CONTENT)
         
@@ -217,7 +227,7 @@ async def update_user(
     except Exception as e:
         await db.rollback()
         statsd.incr("db.user.update.error")
-        logger.error(f"Error updating user {userId}: {str(e)}", exc_info=True)
+        request.state.log_message = f"User {userId} update failed - Server error: {str(e)}"
         handle_database_error(e)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
