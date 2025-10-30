@@ -137,6 +137,7 @@ async def create_product(
         await db.rollback()
         statsd.incr("db.product.error")
         request.state.log_message = f"Product creation failed - Server error: {str(e)}"
+        logger.error(f"Product creation failed: {str(e)}", exc_info=True)
         handle_database_error(e)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -190,6 +191,7 @@ async def get_product(
     except Exception as e:
         statsd.incr("db.product.error")
         request.state.log_message = f"Get product {productId} failed - Server error: {str(e)}"
+        logger.error(f"Get Product failed: {str(e)}", exc_info=True)
         handle_database_error(e)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -271,6 +273,7 @@ async def update_product_put(
         await db.rollback()
         statsd.incr("db.product.update.error")
         request.state.log_message = f"Product {productId} update failed - Server error: {str(e)}"
+        logger.error(f"Update Product failed: {str(e)}", exc_info=True)
         handle_database_error(e)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -371,6 +374,7 @@ async def update_product_patch(
         await db.rollback()
         statsd.incr("db.product.update.error")
         request.state.log_message = f"Product {productId} patch failed - Server error: {str(e)}"
+        logger.error(f"Product Patch failed: {str(e)}", exc_info=True)
         handle_database_error(e)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -435,6 +439,7 @@ async def delete_product(
         await db.rollback()
         statsd.incr("db.product.delete.error")
         request.state.log_message = f"Product {productId} delete failed - Server error: {str(e)}"
+        logger.error(f"Product Delete failed: {str(e)}", exc_info=True)
         handle_database_error(e)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

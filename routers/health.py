@@ -46,6 +46,10 @@ async def health_check(request: Request) -> Response:
     except Exception as e:
         statsd.incr("db.healthcheck.error")
         request.state.log_message = f"Health check failed - Database connection error: {str(e)}"
+        logger.error(
+            f"Database connection failed: {str(e)}",
+            exc_info=True  # This adds stack trace
+        )
         return Response(status_code=503, headers=CACHE_HEADERS)
 
 @router.post("/healthz")
