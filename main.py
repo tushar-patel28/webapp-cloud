@@ -141,7 +141,12 @@ app.add_middleware(MetricsMiddleware, statsd_client=statsd_client)
 async def validation_exception_handler(request, exc):
     """Handle request validation errors (422 -> 400)."""
     logger.warning(
-        f"Validation error on {request.method} {request.url.path}: {exc.errors()}"
+        "Validation error",
+        extra={
+            "method": request.method,
+            "path": str(request.url.path),
+            "errors": exc.errors()
+        }
     )
     if exc.errors():
         error_msg = exc.errors()[0].get('msg', 'Invalid input')
@@ -152,7 +157,11 @@ async def validation_exception_handler(request, exc):
 async def pydantic_validation_exception_handler(request, exc):
     """Handle Pydantic validation errors."""
     logger.warning(
-        f"Pydantic validation error on {request.method} {request.url.path}"
+        "Pydantic validation error",
+        extra={
+            "method": request.method,
+            "path": str(request.url.path)
+        }
     )
     return JSONResponse(status_code=400, content={"detail": "Bad Request"})
 
@@ -160,7 +169,12 @@ async def pydantic_validation_exception_handler(request, exc):
 async def service_unavailable_handler(request, exc):
     """Handle 503 Service Unavailable errors."""
     logger.error(
-        f"Service unavailable on {request.method} {request.url.path}: {str(exc)}"
+        "Service unavailable",
+        extra={
+            "method": request.method,
+            "path": str(request.url.path),
+            "error": str(exc)
+        }
     )
     statsd_client.incr("app.service_unavailable")
     return JSONResponse(status_code=503, content={"detail": "Service Unavailable"})
@@ -169,7 +183,12 @@ async def service_unavailable_handler(request, exc):
 async def general_exception_handler(request, exc):
     """Handle unexpected exceptions."""
     logger.error(
-        f"Unhandled exception on {request.method} {request.url.path}: {str(exc)}",
+        "Unhandled exception",
+        extra={
+            "method": request.method,
+            "path": str(request.url.path),
+            "error": str(exc)
+        },
         exc_info=True
     )
     statsd_client.incr("app.error.unhandled")
