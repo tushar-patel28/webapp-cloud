@@ -62,7 +62,7 @@ class MetricsMiddleware(BaseHTTPMiddleware):
             if response.status_code >= 500:
                 log_level = "error"
             elif response.status_code >= 400:
-                log_level = "warning"
+                log_level = "error"
             else:
                 log_level = "info"
             
