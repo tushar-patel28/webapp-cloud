@@ -105,6 +105,7 @@ async def create_user(
         await db.rollback()
         statsd.incr("db.user.error")
         request.state.log_message = f"User creation failed - Server error: {str(e)}"
+        logger.error(f"User creation failed: {str(e)}", exc_info=True)
         handle_database_error(e)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -158,6 +159,7 @@ async def get_user(
     except Exception as e:
         statsd.incr("db.user.error")
         request.state.log_message = f"Get user {userId} failed - Server error: {str(e)}"
+        logger.error(f"Get User failed: {str(e)}", exc_info=True)
         handle_database_error(e)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -228,6 +230,7 @@ async def update_user(
         await db.rollback()
         statsd.incr("db.user.update.error")
         request.state.log_message = f"User {userId} update failed - Server error: {str(e)}"
+        logger.error(f"User update failed: {str(e)}", exc_info=True)
         handle_database_error(e)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

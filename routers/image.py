@@ -165,6 +165,7 @@ async def upload_product_image(
         await db.rollback()
         statsd.incr("db.image.error")
         request.state.log_message = f"Image upload failed for product {product_id} - Server error: {str(e)}"
+        logger.error(f"Image Upload failed: {str(e)}", exc_info=True)
         handle_database_error(e)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -227,6 +228,7 @@ async def get_all_product_images(
     except Exception as e:
         statsd.incr("db.image.error")
         request.state.log_message = f"Get images failed for product {product_id} - Server error: {str(e)}"
+        logger.error(f"Image get failed: {str(e)}", exc_info=True)
         handle_database_error(e)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -283,6 +285,7 @@ async def get_product_image(
     except Exception as e:
         statsd.incr("db.image.error")
         request.state.log_message = f"Get image {image_id} failed for product {product_id} - Server error: {str(e)}"
+        logger.error(f"Get Image failed: {str(e)}", exc_info=True)
         handle_database_error(e)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -366,6 +369,7 @@ async def delete_product_image(
         await db.rollback()
         statsd.incr("db.image.delete.error")
         request.state.log_message = f"Delete image {image_id} failed for product {product_id} - Server error: {str(e)}"
+        logger.error(f"Image Delete failed: {str(e)}", exc_info=True)
         handle_database_error(e)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
