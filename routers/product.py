@@ -79,6 +79,7 @@ async def create_product(
         statsd.timing("db.product.select.duration", (time.time() - start_time) * 1000)
         
         if existing_product.scalar_one_or_none():
+            request.state.log_message = f"Product creation failed - SKU '{product_data.sku.strip()}' already exists"
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Product with SKU '{product_data.sku.strip()}' already exists"
@@ -100,7 +101,7 @@ async def create_product(
         await db.refresh(new_product)
         statsd.timing("db.product.insert.duration", (time.time() - start_time) * 1000)
         
-        logger.info(f"Created product: {new_product.sku} by user {current_user.id}")
+        request.state.log_message = f"Product created successfully - SKU: {new_product.sku} by user {current_user.id}"
         
         return ProductCreateResponse(
             id=new_product.id,
@@ -119,10 +120,12 @@ async def create_product(
         statsd.incr("db.product.insert.error")
         error_msg = str(e.orig) if hasattr(e, 'orig') else str(e)
         if "sku" in error_msg.lower():
+            request.state.log_message = f"Product creation failed - SKU constraint violation: {product_data.sku.strip()}"
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Product with SKU '{product_data.sku.strip()}' already exists"
             )
+        request.state.log_message = f"Product creation failed - Data constraint violation: {str(e)}"
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Product creation failed due to data constraint violation"
@@ -133,7 +136,7 @@ async def create_product(
     except Exception as e:
         await db.rollback()
         statsd.incr("db.product.error")
-        logger.error(f"Error creating product: {str(e)}", exc_info=True)
+        request.state.log_message = f"Product creation failed - Server error: {str(e)}"
         handle_database_error(e)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -163,10 +166,13 @@ async def get_product(
         statsd.timing("db.product.select.duration", (time.time() - start_time) * 1000)
         
         if not product:
+            request.state.log_message = f"Get product failed - Product {productId} not found"
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Product with ID {productId} not found"
             )
+        
+        request.state.log_message = f"Product {productId} retrieved successfully"
         
         return ProductResponse(
             id=product.id,
@@ -183,7 +189,7 @@ async def get_product(
         raise
     except Exception as e:
         statsd.incr("db.product.error")
-        logger.error(f"Error getting product {productId}: {str(e)}", exc_info=True)
+        request.state.log_message = f"Get product {productId} failed - Server error: {str(e)}"
         handle_database_error(e)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -216,12 +222,14 @@ async def update_product_put(
         statsd.timing("db.product.select.duration", (time.time() - start_time) * 1000)
         
         if not product:
+            request.state.log_message = f"Product update failed - Product {productId} not found"
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Product with ID {productId} not found"
             )
         
         if product.owner_user_id != current_user.id:
+            request.state.log_message = f"Product update forbidden - User {current_user.id} does not own product {productId}"
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="You can only update products that you own"
@@ -235,6 +243,7 @@ async def update_product_put(
                 )
             )
             if existing.scalar_one_or_none():
+                request.state.log_message = f"Product update failed - SKU '{product_updates.sku.strip()}' already exists"
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail=f"Product with SKU '{product_updates.sku.strip()}' already exists"
@@ -252,7 +261,7 @@ async def update_product_put(
         await db.commit()
         statsd.timing("db.product.update.duration", (time.time() - start_time) * 1000)
         
-        logger.info(f"Updated product {productId} by user {current_user.id}")
+        request.state.log_message = f"Product {productId} updated successfully (PUT) by user {current_user.id}"
         return Response(status_code=status.HTTP_204_NO_CONTENT)
         
     except HTTPException:
@@ -261,7 +270,7 @@ async def update_product_put(
     except Exception as e:
         await db.rollback()
         statsd.incr("db.product.update.error")
-        logger.error(f"Error updating product {productId}: {str(e)}", exc_info=True)
+        request.state.log_message = f"Product {productId} update failed - Server error: {str(e)}"
         handle_database_error(e)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -294,12 +303,14 @@ async def update_product_patch(
         statsd.timing("db.product.select.duration", (time.time() - start_time) * 1000)
         
         if not product:
+            request.state.log_message = f"Product patch failed - Product {productId} not found"
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Product with ID {productId} not found"
             )
         
         if product.owner_user_id != current_user.id:
+            request.state.log_message = f"Product patch forbidden - User {current_user.id} does not own product {productId}"
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="You can only update products that you own"
@@ -322,6 +333,7 @@ async def update_product_patch(
                     )
                 )
                 if existing.scalar_one_or_none():
+                    request.state.log_message = f"Product patch failed - SKU '{product_updates.sku.strip()}' already exists"
                     raise HTTPException(
                         status_code=status.HTTP_400_BAD_REQUEST,
                         detail=f"Product with SKU '{product_updates.sku.strip()}' already exists"
@@ -336,6 +348,7 @@ async def update_product_patch(
             updated = True
         
         if not updated:
+            request.state.log_message = f"Product patch failed - No fields provided for update"
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="At least one field must be provided for update"
@@ -348,7 +361,7 @@ async def update_product_patch(
         await db.commit()
         statsd.timing("db.product.update.duration", (time.time() - start_time) * 1000)
         
-        logger.info(f"Patched product {productId} by user {current_user.id}")
+        request.state.log_message = f"Product {productId} patched successfully by user {current_user.id}"
         return Response(status_code=status.HTTP_204_NO_CONTENT)
         
     except HTTPException:
@@ -357,7 +370,7 @@ async def update_product_patch(
     except Exception as e:
         await db.rollback()
         statsd.incr("db.product.update.error")
-        logger.error(f"Error patching product {productId}: {str(e)}", exc_info=True)
+        request.state.log_message = f"Product {productId} patch failed - Server error: {str(e)}"
         handle_database_error(e)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -389,12 +402,14 @@ async def delete_product(
         statsd.timing("db.product.select.duration", (time.time() - start_time) * 1000)
         
         if not product:
+            request.state.log_message = f"Product delete failed - Product {productId} not found"
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Product with ID {productId} not found"
             )
         
         if product.owner_user_id != current_user.id:
+            request.state.log_message = f"Product delete forbidden - User {current_user.id} does not own product {productId}"
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="You can only delete products that you own"
@@ -410,7 +425,7 @@ async def delete_product(
         await db.commit()
         statsd.timing("db.product.delete.duration", (time.time() - start_time) * 1000)
         
-        logger.info(f"Deleted product {productId} and all associated images by user {current_user.id}")
+        request.state.log_message = f"Product {productId} and associated images deleted successfully by user {current_user.id}"
         return Response(status_code=status.HTTP_204_NO_CONTENT)
         
     except HTTPException:
@@ -419,7 +434,7 @@ async def delete_product(
     except Exception as e:
         await db.rollback()
         statsd.incr("db.product.delete.error")
-        logger.error(f"Error deleting product {productId}: {str(e)}", exc_info=True)
+        request.state.log_message = f"Product {productId} delete failed - Server error: {str(e)}"
         handle_database_error(e)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
