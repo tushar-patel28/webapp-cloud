@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from sqlalchemy import String, DateTime, Integer, Index
+from sqlalchemy import String, DateTime, Integer, Boolean, Index
 from .base import Base
 
 class User(Base):
@@ -51,6 +51,25 @@ class User(Base):
         onupdate=lambda: datetime.now(timezone.utc)
     )
     
+    # Email verification fields
+    email_verified: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default='false'
+    )
+    
+    verification_token: Mapped[str | None] = mapped_column(
+        String(36),
+        nullable=True,
+        index=True
+    )
+    
+    token_created_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True
+    )
+    
     # Relationship to products - using string reference for forward declaration
     products: Mapped[list["Product"]] = relationship(
         "Product",
@@ -61,4 +80,5 @@ class User(Base):
     __table_args__ = (
         Index("idx_user_username", "username"),
         Index("idx_user_created", "account_created"),
+        Index("idx_user_verification_token", "verification_token"),
     )

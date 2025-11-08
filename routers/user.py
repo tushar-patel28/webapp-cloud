@@ -1,5 +1,9 @@
 import logging
 import time
+import json
+import boto3
+import uuid
+import os
 from datetime import datetime, timezone
 from fastapi import APIRouter, HTTPException, Depends, status, Path, Request
 from fastapi.responses import Response
@@ -19,6 +23,7 @@ from auth import get_current_user, hash_password
 from core.exceptions import handle_database_error
 
 logger = logging.getLogger(__name__)
+sns_client = boto3.client('sns', region_name=os.getenv('AWS_REGION', 'us-east-1'))
 
 router = APIRouter(prefix="/v1/user", tags=["users"])
 
@@ -72,6 +77,33 @@ async def create_user(
         await db.refresh(new_user)
         statsd.timing("db.user.insert.duration", (time.time() - start_time) * 1000)
         
+        # Generate verification token
+        verification_token = str(uuid.uuid4())
+        new_user.verification_token = verification_token
+        new_user.token_created_at = datetime.now(timezone.utc)
+        await db.commit()
+        
+        # Publish SNS message for email verification
+        try:
+            sns_topic_arn = os.getenv('SNS_TOPIC_ARN')
+            if sns_topic_arn:
+                domain = request.headers.get('host', os.getenv('DOMAIN_NAME', 'dev.pateltushar.me'))
+                message = {
+                    "email": new_user.username,
+                    "token": verification_token,
+                    "first_name": new_user.first_name,
+                    "domain": domain
+                }
+                
+                sns_client.publish(
+                    TopicArn=sns_topic_arn,
+                    Message=json.dumps(message)
+                )
+                logger.info(f"SNS message published for user {new_user.username}")
+        except Exception as e:
+            logger.error(f"Failed to publish SNS message: {str(e)}")
+            # Don't fail user creation if SNS fails
+        
         request.state.log_message = f"User created successfully - Email: {new_user.username}"
         
         return UserCreateResponse(
@@ -80,7 +112,8 @@ async def create_user(
             last_name=new_user.last_name,
             username=new_user.username,
             account_created=new_user.account_created,
-            account_updated=new_user.account_updated
+            account_updated=new_user.account_updated,
+            email_verified=new_user.email_verified
         )
         
     except IntegrityError as e:
@@ -152,7 +185,8 @@ async def get_user(
             last_name=user.last_name,
             username=user.username,
             account_created=user.account_created,
-            account_updated=user.account_updated
+            account_updated=user.account_updated,
+            email_verified=user.email_verified
         )
     except HTTPException:
         raise
@@ -235,4 +269,83 @@ async def update_user(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="User update failed due to server error"
+        )
+        
+@router.get("/verify",
+    status_code=status.HTTP_200_OK)
+async def verify_email(
+    email: str,
+    token: str,
+    request: Request,
+    db: AsyncSession = Depends(get_db)
+):
+    """Verify user email address with token."""
+    statsd = request.app.state.statsd
+    
+    try:
+        # Find user by email
+        start_time = time.time()
+        user_query = await db.execute(
+            select(User).where(User.username == email.lower())
+        )
+        user = user_query.scalar_one_or_none()
+        statsd.timing("db.user.select.duration", (time.time() - start_time) * 1000)
+        
+        if not user:
+            request.state.log_message = f"Email verification failed - User not found: {email}"
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid email or token"
+            )
+        
+        # Check if already verified
+        if user.email_verified:
+            request.state.log_message = f"Email already verified: {email}"
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Email already verified"
+            )
+        
+        # Validate token
+        if user.verification_token != token:
+            request.state.log_message = f"Email verification failed - Invalid token for: {email}"
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid email or token"
+            )
+        
+        # Check token expiry (2 minutes)
+        if user.token_created_at:
+            token_age = (datetime.now(timezone.utc) - user.token_created_at).total_seconds()
+            if token_age > 120:  # 2 minutes in seconds
+                request.state.log_message = f"Email verification failed - Token expired for: {email}"
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Verification link has expired"
+                )
+        
+        # Mark email as verified
+        user.email_verified = True
+        user.verification_token = None
+        user.token_created_at = None
+        
+        start_time = time.time()
+        await db.commit()
+        statsd.timing("db.user.update.duration", (time.time() - start_time) * 1000)
+        
+        request.state.log_message = f"Email verified successfully: {email}"
+        
+        return {"message": "Email verified successfully"}
+        
+    except HTTPException:
+        await db.rollback()
+        raise
+    except Exception as e:
+        await db.rollback()
+        statsd.incr("db.user.verify.error")
+        request.state.log_message = f"Email verification failed - Server error: {str(e)}"
+        logger.error(f"Email verification failed: {str(e)}", exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Email verification failed"
         )
