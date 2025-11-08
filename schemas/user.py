@@ -117,6 +117,7 @@ class UserResponse(BaseModel):
     username: str = Field(..., description="User's email address (username)")
     account_created: datetime = Field(..., description="Account creation timestamp")
     account_updated: datetime = Field(..., description="Account last updated timestamp")
+    email_verified: bool = Field(..., description="Email verification status")
 
     class Config:
         from_attributes = True
@@ -127,13 +128,27 @@ class UserResponse(BaseModel):
                 "last_name": "Doe",
                 "username": "jane.doe@example.com",
                 "account_created": "2016-08-29T09:12:33.001Z",
-                "account_updated": "2016-08-29T09:12:33.001Z"
+                "account_updated": "2016-08-29T09:12:33.001Z",
+                "email_verified": False
             }
         }
 
 class UserCreateResponse(UserResponse):
     """Response model specifically for user creation - 201 Created."""
     pass
+
+class EmailVerificationRequest(BaseModel):
+    """Request model for email verification."""
+    email: EmailStr
+    token: str
+    
+    class Config:
+        json_schema_extra = {
+            "example": {
+                "email": "jane.doe@example.com",
+                "token": "550e8400-e29b-41d4-a716-446655440000"
+            }
+        }
 
 # Error response models
 class ErrorResponse(BaseModel):
