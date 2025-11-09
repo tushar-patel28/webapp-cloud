@@ -102,7 +102,7 @@ jobs:
             requirements.txt \
             -x "*.pyc" "*__pycache__*" "*.env"
 
-      - name: Configure AWS credentials
+      - name: Configure AWS credentials - DEV
         uses: aws-actions/configure-aws-credentials@v4
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
@@ -133,7 +133,7 @@ jobs:
           fi
           echo "subnet_id=$SUBNET_ID" >> $GITHUB_OUTPUT
 
-      - name: Build AMI
+      - name: Build AMI in DEV account
         run: |
           packer build \
             -var "aws_region=${{ vars.AWS_REGION || 'us-east-1' }}" \
@@ -154,10 +154,128 @@ jobs:
           echo "ami_id=$AMI_ID" >> $GITHUB_OUTPUT
           echo "AMI built successfully: $AMI_ID"
 
-      - name: Verify AMI sharing
+      - name: Verify AMI sharing with DEMO account
         run: |
+          echo "Verifying AMI is shared with DEMO account..."
           aws ec2 describe-image-attribute \
             --image-id ${{ steps.ami.outputs.ami_id }} \
             --attribute launchPermission \
             --query 'LaunchPermissions[*].UserId' \
             --output text
+
+  deploy-demo:
+    name: Deploy to DEMO Account
+    needs: build-ami
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials - DEV (to get AMI ID)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+
+      - name: Get latest AMI ID from DEV
+        id: ami
+        run: |
+          AMI_ID=$(aws ec2 describe-images \
+            --owners self \
+            --filters "Name=name,Values=csye6225-*" \
+            --query 'Images | sort_by(@, &CreationDate) | [-1].ImageId' \
+            --output text)
+          echo "ami_id=$AMI_ID" >> $GITHUB_OUTPUT
+          echo "Latest AMI ID: $AMI_ID"
+
+      - name: Configure AWS credentials - DEMO
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID_DEMO }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY_DEMO }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+
+      - name: Get Launch Template name
+        id: lt
+        run: |
+          LT_NAME=$(aws ec2 describe-launch-templates \
+            --filters "Name=tag:Name,Values=*launch-template" \
+            --query 'LaunchTemplates[0].LaunchTemplateName' \
+            --output text)
+          echo "lt_name=$LT_NAME" >> $GITHUB_OUTPUT
+          echo "Launch Template: $LT_NAME"
+
+      - name: Create new Launch Template version
+        id: lt_version
+        run: |
+          NEW_VERSION=$(aws ec2 create-launch-template-version \
+            --launch-template-name ${{ steps.lt.outputs.lt_name }} \
+            --source-version '$Latest' \
+            --launch-template-data "{\"ImageId\":\"${{ steps.ami.outputs.ami_id }}\"}" \
+            --query 'LaunchTemplateVersion.VersionNumber' \
+            --output text)
+          echo "version=$NEW_VERSION" >> $GITHUB_OUTPUT
+          echo "New Launch Template version: $NEW_VERSION"
+
+      - name: Set Launch Template to use latest version
+        run: |
+          aws ec2 modify-launch-template \
+            --launch-template-name ${{ steps.lt.outputs.lt_name }} \
+            --default-version '$Latest'
+          echo "Launch Template set to use latest version"
+
+      - name: Get Auto Scaling Group name
+        id: asg
+        run: |
+          ASG_NAME=$(aws autoscaling describe-auto-scaling-groups \
+            --query "AutoScalingGroups[?contains(Tags[?Key=='Name'].Value, 'asg')].AutoScalingGroupName" \
+            --output text | head -n 1)
+          echo "asg_name=$ASG_NAME" >> $GITHUB_OUTPUT
+          echo "Auto Scaling Group: $ASG_NAME"
+
+      - name: Start instance refresh
+        id: refresh
+        run: |
+          REFRESH_ID=$(aws autoscaling start-instance-refresh \
+            --auto-scaling-group-name ${{ steps.asg.outputs.asg_name }} \
+            --preferences '{"MinHealthyPercentage":90,"InstanceWarmup":300}' \
+            --query 'InstanceRefreshId' \
+            --output text)
+          echo "refresh_id=$REFRESH_ID" >> $GITHUB_OUTPUT
+          echo "Instance refresh started: $REFRESH_ID"
+
+      - name: Wait for instance refresh to complete
+        run: |
+          echo "Waiting for instance refresh to complete..."
+          while true; do
+            STATUS=$(aws autoscaling describe-instance-refreshes \
+              --auto-scaling-group-name ${{ steps.asg.outputs.asg_name }} \
+              --instance-refresh-ids ${{ steps.refresh.outputs.refresh_id }} \
+              --query 'InstanceRefreshes[0].Status' \
+              --output text)
+            
+            echo "Current status: $STATUS"
+            
+            if [ "$STATUS" = "Successful" ]; then
+              echo "Instance refresh completed successfully!"
+              exit 0
+            elif [ "$STATUS" = "Failed" ] || [ "$STATUS" = "Cancelled" ]; then
+              echo "Instance refresh failed with status: $STATUS"
+              exit 1
+            fi
+            
+            echo "Instance refresh in progress... waiting 30 seconds"
+            sleep 30
+          done
+        timeout-minutes: 30
+
+      - name: Verify deployment
+        run: |
+          echo "Deployment completed successfully!"
+          echo "AMI ID: ${{ steps.ami.outputs.ami_id }}"
+          echo "Launch Template: ${{ steps.lt.outputs.lt_name }}"
+          echo "Launch Template Version: ${{ steps.lt_version.outputs.version }}"
+          echo "Auto Scaling Group: ${{ steps.asg.outputs.asg_name }}"
+          echo "Instance Refresh ID: ${{ steps.refresh.outputs.refresh_id }}"
