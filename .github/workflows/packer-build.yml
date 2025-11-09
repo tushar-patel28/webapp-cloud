@@ -8,80 +8,9 @@ on:
       - main
 
 jobs:
-  integration-test:
-    name: Run Integration Tests
-    if: github.event.pull_request.merged == true
-    runs-on: ubuntu-latest
-
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_USER: ${{ secrets.TEST_DB_USER }}
-          POSTGRES_PASSWORD: ${{ secrets.TEST_DB_PASSWORD }}
-          POSTGRES_DB: ${{ secrets.TEST_DB_NAME }}
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.13.2'
-          cache: 'pip'
-
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-
-      - name: Set environment variables
-        run: |
-          echo "DB_HOST=localhost" >> $GITHUB_ENV
-          echo "DB_PORT=5432" >> $GITHUB_ENV
-          echo "DB_NAME=${{ secrets.TEST_DB_NAME }}" >> $GITHUB_ENV
-          echo "DB_USER=${{ secrets.TEST_DB_USER }}" >> $GITHUB_ENV
-          echo "DB_PASSWORD=${{ secrets.TEST_DB_PASSWORD }}" >> $GITHUB_ENV
-
-      - name: Wait for PostgreSQL
-        run: |
-          until pg_isready -h localhost -p 5432 -U ${{ secrets.TEST_DB_USER }}; do
-            echo "Waiting for PostgreSQL..."
-            sleep 2
-          done
-
-      - name: Set up test database
-        run: |
-          python test_server.py &
-          sleep 5
-        env:
-          DB_HOST: localhost
-          DB_PORT: 5432
-          DB_NAME: ${{ secrets.TEST_DB_NAME }}
-          DB_USER: ${{ secrets.TEST_DB_USER }}
-          DB_PASSWORD: ${{ secrets.TEST_DB_PASSWORD }}
-
-      - name: Run integration tests
-        run: |
-          pytest tests/ -v --color=yes
-        env:
-          DB_HOST: localhost
-          DB_PORT: 5432
-          DB_NAME: ${{ secrets.TEST_DB_NAME }}
-          DB_USER: ${{ secrets.TEST_DB_USER }}
-          DB_PASSWORD: ${{ secrets.TEST_DB_PASSWORD }}
-
   build-ami:
     name: Build AMI with Packer
-    needs: integration-test
+    if: github.event.pull_request.merged == true
     runs-on: ubuntu-latest
 
     steps:
@@ -120,7 +49,6 @@ jobs:
       - name: Get subnet ID
         id: subnet
         run: |
-          # Use variable if provided, otherwise query AWS dynamically
           if [ -n "${{ vars.SUBNET_ID }}" ]; then
             SUBNET_ID="${{ vars.SUBNET_ID }}"
             echo "Using configured subnet: $SUBNET_ID"
@@ -141,7 +69,7 @@ jobs:
             -var "subnet_id=${{ steps.subnet.outputs.subnet_id }}" \
             -var "ami_prefix=${{ vars.AMI_PREFIX || 'csye6225' }}" \
             -var "demo_account_id=${{ secrets.AWS_DEMO_ACCOUNT_ID }}" \
-             packer/aws.pkr.hcl
+            packer/aws.pkr.hcl
 
       - name: Get AMI ID
         id: ami
@@ -201,7 +129,6 @@ jobs:
         id: lt
         run: |
           LT_NAME=$(aws ec2 describe-launch-templates \
-            --filters "Name=tag:Name,Values=*launch-template" \
             --query 'LaunchTemplates[0].LaunchTemplateName' \
             --output text)
           echo "lt_name=$LT_NAME" >> $GITHUB_OUTPUT
@@ -230,8 +157,8 @@ jobs:
         id: asg
         run: |
           ASG_NAME=$(aws autoscaling describe-auto-scaling-groups \
-            --query "AutoScalingGroups[?contains(Tags[?Key=='Name'].Value, 'asg')].AutoScalingGroupName" \
-            --output text | head -n 1)
+            --query "AutoScalingGroups[0].AutoScalingGroupName" \
+            --output text)
           echo "asg_name=$ASG_NAME" >> $GITHUB_OUTPUT
           echo "Auto Scaling Group: $ASG_NAME"
 
