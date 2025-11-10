@@ -7,8 +7,16 @@ echo "=== Starting application setup ==="
 sudo apt-get update
 sudo DEBIAN_FRONTEND=noninteractive apt-get upgrade -y
 
-# Install unzip
-sudo apt-get install -y unzip
+# Install unzip and jq
+sudo apt-get install -y unzip jq
+
+echo "Installing AWS CLI v2..."
+curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "awscliv2.zip"
+unzip awscliv2.zip
+sudo ./aws/install
+rm -rf awscliv2.zip aws/
+echo "AWS CLI installed successfully"
+aws --version
 
 echo "Installing Python..."
 sudo apt-get install -y python3 python3-pip python3-venv
@@ -67,6 +75,7 @@ echo "Removing git..."
 sudo apt-get remove -y git
 
 echo "Verifying setup..."
+echo "AWS CLI: $(aws --version)"
 echo "User: $(id csye6225)"
 echo "App dir: $(ls -ld /opt/csye6225)"
 echo "Log dir: $(ls -ld /var/log/csye6225)"
