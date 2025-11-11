@@ -144,6 +144,85 @@ async def create_user(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="User creation failed due to server error"
         )
+        
+@router.get("/verify",
+    status_code=status.HTTP_200_OK)
+async def verify_email(
+    email: str,
+    token: str,
+    request: Request,
+    db: AsyncSession = Depends(get_db)
+):
+    """Verify user email address with token."""
+    statsd = request.app.state.statsd
+    
+    try:
+        # Find user by email
+        start_time = time.time()
+        user_query = await db.execute(
+            select(User).where(User.username == email.lower())
+        )
+        user = user_query.scalar_one_or_none()
+        statsd.timing("db.user.select.duration", (time.time() - start_time) * 1000)
+        
+        if not user:
+            request.state.log_message = f"Email verification failed - User not found: {email}"
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid email or token"
+            )
+        
+        # Check if already verified
+        if user.email_verified:
+            request.state.log_message = f"Email already verified: {email}"
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Email already verified"
+            )
+        
+        # Validate token
+        if user.verification_token != token:
+            request.state.log_message = f"Email verification failed - Invalid token for: {email}"
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid email or token"
+            )
+        
+        # Check token expiry (2 minutes)
+        if user.token_created_at:
+            token_age = (datetime.now(timezone.utc) - user.token_created_at).total_seconds()
+            if token_age > 120:  # 2 minutes in seconds
+                request.state.log_message = f"Email verification failed - Token expired for: {email}"
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Verification link has expired"
+                )
+        
+        # Mark email as verified
+        user.email_verified = True
+        user.verification_token = None
+        user.token_created_at = None
+        
+        start_time = time.time()
+        await db.commit()
+        statsd.timing("db.user.update.duration", (time.time() - start_time) * 1000)
+        
+        request.state.log_message = f"Email verified successfully: {email}"
+        
+        return {"message": "Email verified successfully"}
+        
+    except HTTPException:
+        await db.rollback()
+        raise
+    except Exception as e:
+        await db.rollback()
+        statsd.incr("db.user.verify.error")
+        request.state.log_message = f"Email verification failed - Server error: {str(e)}"
+        logger.error(f"Email verification failed: {str(e)}", exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Email verification failed"
+        )
 
 @router.get("/{userId}",
     response_model=UserResponse)
@@ -269,83 +348,4 @@ async def update_user(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="User update failed due to server error"
-        )
-        
-@router.get("/verify",
-    status_code=status.HTTP_200_OK)
-async def verify_email(
-    email: str,
-    token: str,
-    request: Request,
-    db: AsyncSession = Depends(get_db)
-):
-    """Verify user email address with token."""
-    statsd = request.app.state.statsd
-    
-    try:
-        # Find user by email
-        start_time = time.time()
-        user_query = await db.execute(
-            select(User).where(User.username == email.lower())
-        )
-        user = user_query.scalar_one_or_none()
-        statsd.timing("db.user.select.duration", (time.time() - start_time) * 1000)
-        
-        if not user:
-            request.state.log_message = f"Email verification failed - User not found: {email}"
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Invalid email or token"
-            )
-        
-        # Check if already verified
-        if user.email_verified:
-            request.state.log_message = f"Email already verified: {email}"
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Email already verified"
-            )
-        
-        # Validate token
-        if user.verification_token != token:
-            request.state.log_message = f"Email verification failed - Invalid token for: {email}"
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Invalid email or token"
-            )
-        
-        # Check token expiry (2 minutes)
-        if user.token_created_at:
-            token_age = (datetime.now(timezone.utc) - user.token_created_at).total_seconds()
-            if token_age > 120:  # 2 minutes in seconds
-                request.state.log_message = f"Email verification failed - Token expired for: {email}"
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Verification link has expired"
-                )
-        
-        # Mark email as verified
-        user.email_verified = True
-        user.verification_token = None
-        user.token_created_at = None
-        
-        start_time = time.time()
-        await db.commit()
-        statsd.timing("db.user.update.duration", (time.time() - start_time) * 1000)
-        
-        request.state.log_message = f"Email verified successfully: {email}"
-        
-        return {"message": "Email verified successfully"}
-        
-    except HTTPException:
-        await db.rollback()
-        raise
-    except Exception as e:
-        await db.rollback()
-        statsd.incr("db.user.verify.error")
-        request.state.log_message = f"Email verification failed - Server error: {str(e)}"
-        logger.error(f"Email verification failed: {str(e)}", exc_info=True)
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Email verification failed"
         )
