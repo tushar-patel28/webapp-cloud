@@ -8,6 +8,9 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+
+    env:
+      SKIP_EMAIL_VERIFICATION: true
     
     services:
       postgres:

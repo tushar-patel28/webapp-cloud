@@ -1,5 +1,6 @@
 import base64
 import re
+import os
 from typing import Optional, Tuple
 from fastapi import HTTPException, Depends, status
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
@@ -73,9 +74,19 @@ async def get_current_user(credentials: HTTPBasicCredentials = Depends(security)
         user = await authenticate_user(credentials.username, credentials.password)
         if user is None:
             raise BasicAuthError("Invalid email or password")
+        
+        # Check email verification status (skip in test environments)
+        SKIP_EMAIL_VERIFICATION = os.getenv('SKIP_EMAIL_VERIFICATION', 'false').lower() == 'true'
+        
+        if not user.email_verified and not SKIP_EMAIL_VERIFICATION:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Please verify your email address before accessing this resource"
+            )
+        
         return user
     except HTTPException:
-        # Re-raise HTTP exceptions (like 503 from database errors)
+        # Re-raise HTTP exceptions (like 503 from database errors or 403 from email verification)
         raise
     except Exception as e:
         handle_database_error(e)  # Will raise 503 if DB connection error
