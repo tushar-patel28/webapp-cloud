@@ -6,6 +6,7 @@ API Building done.
 API Testing Done.
 VPC Built
 EC2 Instance
+Auto Scaling Group
 
 ## Overview
 
