@@ -188,10 +188,10 @@ async def verify_email(
                 detail="Invalid email or token"
             )
         
-        # Check token expiry (2 minutes)
+        # Check token expiry (1 minutes)
         if user.token_created_at:
             token_age = (datetime.now(timezone.utc) - user.token_created_at).total_seconds()
-            if token_age > 120:  # 2 minutes in seconds
+            if token_age > 60:  # 1 minutes in seconds
                 request.state.log_message = f"Email verification failed - Token expired for: {email}"
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
