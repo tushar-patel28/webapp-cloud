@@ -8,6 +8,7 @@ VPC Built
 EC2 Instance
 Auto Scaling Group
 CloudWatch Log
+CI/CD
 
 ## Overview
 
@@ -194,4 +195,5 @@ See `requirements.txt` for complete dependency list:
 - `asyncpg==0.30.0` - PostgreSQL driver
 - `bcrypt>=4.0.0` - Password hashing
 - `pydantic-settings==2.0.3` - Configuration management
+
 - `email-validator` - Email validation
