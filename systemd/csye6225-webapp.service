@@ -2,7 +2,6 @@
 Description=CSYE6225 Web Application
 After=network-online.target
 Wants=network-online.target
-ConditionPathExists=/opt/csye6225/.env
 
 [Service]
 Type=simple
