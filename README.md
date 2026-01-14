@@ -1,14 +1,6 @@
-# Cloud-Native Web Application - Assignment 9
+# Cloud-Native Web Application
 
 A RESTful web API built with cloud-native principles, featuring user management, product management, and comprehensive authentication/authorization.
-
-API Building done.
-API Testing Done.
-VPC Built
-EC2 Instance
-Auto Scaling Group
-CloudWatch Log
-CI/CD
 
 ## Overview
 
@@ -197,3 +189,4 @@ See `requirements.txt` for complete dependency list:
 - `pydantic-settings==2.0.3` - Configuration management
 
 - `email-validator` - Email validation
+
